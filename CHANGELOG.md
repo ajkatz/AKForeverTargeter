@@ -1,5 +1,15 @@
 # AKForeverTargeter
 
+## Unreleased
+
+- **One character, one profile - a surname is no realm.** Since 2026-11-23 the game names no realm at
+  login for characters it named one for the day before. The addon then took the surname for the realm and
+  began a second, empty profile ("Chain - Rain" beside "Chain Rain - Realm"): everything saved for that
+  character looked reset. A character is now known by its first and last name and keeps the profile it
+  has, whatever the game says about the realm that day. The profile begun in between is folded into it at
+  that character's next login: the long-standing one keeps its values, what was only set since fills
+  the gaps. The diag report says when the game named no realm.
+
 ## 0.3.1
 
 - **The five new dungeons are on the list:** The Drowned City, Krol'dok Stronghold, Alcaz Prison (also

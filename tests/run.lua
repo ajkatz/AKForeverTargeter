@@ -1947,6 +1947,49 @@ scenario("a cold login: no name when the addon loads; the profile is bound at PL
     equal(#keys, 1, "one profile and no 'Unknown - TestRealm': " .. table.concat(keys, ", "))
 end)
 
+scenario("the game names no realm: the character keeps the profile it has, a profile begun under the first name alone is folded into it, and the surname is never taken for a realm", function()
+    -- the long-standing profile, the stray the days without a realm began, and another character
+    local db = { chars = {
+        ["Purrdee Bubson - TestRealm"] = { options = { fromOld = "old" }, place = { x = 1 } },
+        ["Purrdee - Bubson"] = { options = { fromOld = "stray", fromStray = "stray" }, place = { x = 2, y = 2 } },
+        ["Stabby Bubson - TestRealm"] = { options = { other = true } },
+    } }
+    local ns = start({ surname = "Bubson", build70170 = true, noRealm = true, db = db })
+    equal(ns.characterKey, "Purrdee Bubson - TestRealm")
+    equal(ns.cdb, db.chars["Purrdee Bubson - TestRealm"])
+    equal(ns.cdb.options.fromOld, "old", "the long-standing profile wins")
+    equal(ns.cdb.options.fromStray, "stray", "what was set in the days without a realm fills its gaps")
+    equal(ns.cdb.place.x, 1); equal(ns.cdb.place.y, 2)
+    equal(db.chars["Purrdee - Bubson"], nil, "the stray is gone")
+    equal(db.chars["Stabby Bubson - TestRealm"].options.other, true, "another character's profile is left alone")
+    local logged
+    for _, entry in ipairs(ns.sessionLog) do
+        if entry.k == "profile" then
+            logged = entry.d
+        end
+    end
+    check(logged and logged.realm == false and logged.adopted[1] == "Purrdee - Bubson", "the report says there was no realm, and what was folded")
+
+    -- a character begun in those days has only the stray: it becomes the profile, under first and last name
+    db = { chars = { ["Purrdee - Bubson"] = { options = { fromStray = "stray" } } } }
+    ns = start({ surname = "Bubson", build70170 = true, noRealm = true, db = db })
+    equal(ns.characterKey, "Purrdee Bubson")
+    equal(ns.cdb.options.fromStray, "stray"); equal(db.chars["Purrdee - Bubson"], nil)
+    -- no realm again the next day: the same profile, nothing new beside it
+    ns = start({ surname = "Bubson", build70170 = true, noRealm = true, db = db })
+    equal(ns.characterKey, "Purrdee Bubson")
+    equal(ns.cdb.options.fromStray, "stray")
+    -- the realm is named again: the profile goes under the full key, and is still the only one
+    ns = start({ surname = "Bubson", build70170 = true, db = db })
+    equal(ns.characterKey, "Purrdee Bubson - TestRealm")
+    equal(ns.cdb.options.fromStray, "stray"); equal(db.chars["Purrdee Bubson"], nil)
+    local count = 0
+    for _ in pairs(db.chars) do
+        count = count + 1
+    end
+    equal(count, 1, "one name, one profile")
+end)
+
 scenario("profiles under older spellings are adopted once: this profile keeps its values, the others fill its gaps and go", function()
     local db = { chars = {
         ["Purrdee Bubson - TestRealm"] = { options = { fromOld = "old" }, place = { x = 1 } },

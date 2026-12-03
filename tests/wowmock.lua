@@ -637,6 +637,7 @@ function Mock.install(options)
         freshLogin = options.freshLogin,           -- no realm slot yet (older clients, on a fresh login)
         coldLogin = options.coldLogin,             -- no name at all until PLAYER_LOGIN
         normalizedRealm = options.normalizedRealm, -- false: no GetNormalizedRealmName(), only the spaced GetRealmName()
+        noRealm = options.noRealm,               -- the client names no realm at all (seen from 2026-11-23): a surname, nothing else
         watched = {},        -- quest ids in the tracker, in order
         quests = {},         -- [questID] = { title, objectives = { { text, type, finished, fulfilled, required } }, complete, completionText }
         units = {},          -- [unitToken] = { name, isPlayer, related, tooltip = { { type, leftText } } }
@@ -706,9 +707,9 @@ function Mock.install(options)
         end
         return name, slot
     end)
-    global("GetRealmName", function() return "Test Realm" end)
+    global("GetRealmName", function() if state.noRealm then return "" end return "Test Realm" end)
     global("GetNormalizedRealmName", function()
-        if state.normalizedRealm == false then
+        if state.normalizedRealm == false or state.noRealm then
             return nil -- a client without it: the spaced GetRealmName(), squeezed, must do
         end
         return "TestRealm"
