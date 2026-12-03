@@ -37,7 +37,7 @@ local BACKDROP = {
     insets = { left = 4, right = 4, top = 4, bottom = 4 },
 }
 local MAX_ROWS = 12
-local MAX_ROWS_INSIDE = 20 -- in a dungeon or raid: its bosses and rares, and the quest mobs below them
+local MAX_ROWS_INSIDE = 20 -- in a dungeon or raid: its bosses and rares, and the quest mobs below them (a dungeon with more rows of its own than that shows them all)
 local MARKER_ORDER = { 8, 7, 6, 5, 4, 3, 2, 1 } -- skull first: the classic "kill this" marker
 local MARKER_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_"
 local PLAIN_TEXTURE = "Interface\\Minimap\\Tracking\\Target"
@@ -47,8 +47,9 @@ local FLIGHT_TEXTURE = "Interface\\Minimap\\Tracking\\FlightMaster"
 local MACRO_LIMIT = 1000 -- a macrotext attribute takes 1023 characters
 local DEFAULT_POSITION = { point = "RIGHT", relativePoint = "RIGHT", x = -30, y = 0 }
 local DIM = 0.35
-local MARKED_KINDS = { custom = true, mob = true, boss = true, rare = true } -- what gets a raid marker (a quest giver never)
-local MARK_FIRST = { "custom", "mob", "boss", "rare" } -- who picks a marker first, whatever the order of the rows
+local MARKED_KINDS = { custom = true, mob = true, special = true, boss = true, rare = true } -- what gets a raid marker (a quest giver never)
+local MARK_FIRST = { "custom", "mob", "special", "boss", "rare" } -- who picks a marker first, whatever the order of the rows
+local DUNGEON_KINDS = { special = true, boss = true, rare = true } -- the dungeon's own rows
 local ANY_BUTTON = "AKForeverTargeterAnyButton" -- the key binding clicks it: "CLICK AKForeverTargeterAnyButton:LeftButton"
 
 -- the Key Bindings screen reads this
@@ -164,7 +165,7 @@ end
 -- at your feet does not stand in the way of the next name on the list. (Bosses and rares do without
 -- the extra line - there are twenty of them in a big dungeon and the macro has a limit; a dead one is
 -- crossed off the moment it is seen and has no line at all from then on.)
-local LIVING_FIRST = { custom = true, mob = true }
+local LIVING_FIRST = { custom = true, mob = true, special = true }
 
 function Panel.AnyMacroFor(list, markers)
     local lines = { "/cleartarget" }
@@ -177,7 +178,7 @@ function Panel.AnyMacroFor(list, markers)
         length = length + #line + 1
         return true
     end
-    for _, kind in ipairs({ "custom", "mob", "boss", "rare", "giver", "flightmaster" }) do
+    for _, kind in ipairs({ "custom", "mob", "special", "boss", "rare", "giver", "flightmaster" }) do
         for _, want in ipairs(list) do
             if want.kind == kind and not want.done then -- (a dead boss is not worth a line)
                 for _, name in ipairs(want.names) do
@@ -415,7 +416,8 @@ local function wanted(record)
         end
         add({ key = "dg:" .. dungeon.key .. ":" .. entry.name, kind = entry.kind, questID = 0,
             order = order, index = 0, names = { entry.name }, title = dungeon.name,
-            progress = entry.done and "dead" or entry.kind, done = entry.done })
+            progress = entry.done and "dead" or entry.label or entry.kind, done = entry.done,
+            ownMarker = entry.marker, note = entry.note })
     end
     -- flight master: if we know one for this map, add it at the end
     if ns:GetOption("flightmaster") and ns.db and ns.db.flightmasters then
@@ -441,6 +443,18 @@ local function wanted(record)
         return a.index < b.index
     end)
     local cap = inside and MAX_ROWS_INSIDE or MAX_ROWS
+    if inside then
+        -- The dungeon's own rows always fit, and so does what you typed: Blackrock Spire has sixteen bosses
+        -- and eight rares, and a rare cut off until four bosses are dead is a rare missing. The quest rows
+        -- take what is left of the twenty.
+        local own = 0
+        for _, entry in ipairs(list) do
+            if DUNGEON_KINDS[entry.kind] or entry.kind == "custom" then
+                own = own + 1
+            end
+        end
+        cap = math.max(cap, own)
+    end
     if #list > cap then
         cutCount = #list - cap
         -- (inside, the order is the rank: the dungeon first, and what does not fit is at the bottom)
@@ -490,6 +504,8 @@ local function showTooltip(row)
         tooltip:AddLine(row.done and "dungeon boss - dead" or "dungeon boss", 0.8, 0.8, 0.8)
     elseif row.kind == "rare" then
         tooltip:AddLine(row.done and "rare spawn - dead" or "rare spawn", 0.8, 0.8, 0.8)
+    elseif row.kind == "special" then
+        tooltip:AddLine(row.note or "a mob this dungeon turns on", 0.8, 0.8, 0.8)
     elseif row.kind == "custom" then
         tooltip:AddLine("typed in - right-click takes it off", 0.8, 0.8, 0.8)
     end
@@ -800,6 +816,7 @@ end
 local function dress(row, want)
     row.questTitle, row.names, row.deprio, row.done = want.title, want.names, want.deprio, want.done or nil
     row.guessed = want.guessed or nil
+    row.note = want.note or nil
     row.name:SetText(want.names[1] or "")
     row.progress:SetText(want.progress or "")
     if row.strike then
@@ -843,6 +860,22 @@ local function fullSync()
         if want.done or not (MARKED_KINDS[want.kind] and marking) then
             markerOf[want.key] = nil
         end
+    end
+    -- A row that names its own marker (the circle of the Lyceum's torch bearers) has it, and nobody else
+    -- does while that row is shown: whoever held it takes the next free one.
+    local owned = {}
+    for _, want in ipairs(list) do
+        if want.ownMarker and marking and not want.done then
+            owned[want.ownMarker] = want.key
+        end
+    end
+    for key, marker in pairs(markerOf) do
+        if owned[marker] and owned[marker] ~= key then
+            markerOf[key] = nil
+        end
+    end
+    for marker, key in pairs(owned) do
+        markerOf[key] = marker
     end
     local inUse = {}
     for _, marker in pairs(markerOf) do

@@ -22,6 +22,10 @@
 -- THE CAVE IN FRONT of an instance is not the instance: out in the world, where the subzone carries the
 -- instance's name, its own rare spawns are rows - after the quest rows, as extras.
 --
+-- A MOB WORTH A ROW OF ITS OWN (`mobs` in the list: kind "special") is neither boss nor rare: trash the run
+-- turns on, like the torch bearers of the Lyceum. It sits on top of the dungeon's rows, may name the marker
+-- that is its own (nobody else gets that one in there), and is never crossed off - there are many of them.
+--
 -- Rules as everywhere in this addon: only reads on units, every answer through the secret check, nothing
 -- protected touched here (Panel.lua places the rows, out of combat).
 local _, ns = ...
@@ -72,7 +76,10 @@ local INSTANCES = {
         bosses = { "Lord Roccor", "High Interrogator Gerstahn", "Houndmaster Grebmar", "Bael'Gar", "Lord Incendius", "Fineous Darkvire", "Warder Stilgiss", "Verek",
             "Pyromancer Loregrain", "General Angerforge", "Golem Lord Argelmach", "Hurley Blackbreath", "Phalanx", "Ribbly Screwspigot", "Plugger Spazzring",
             "Ambassador Flamelash", "Magmus", "Emperor Dagran Thaurissan", "Princess Moira Bronzebeard" },
-        rares = { "Panzor the Invincible" } },
+        rares = { "Panzor the Invincible" },
+        -- the Lyceum: two of them carry the torches for the braziers, and the room is full of their kind.
+        -- The game spells the name in three words (creature 9956 in the client's own cache, 2026-12-02).
+        mobs = { { name = "Shadowforge Flame Keeper", marker = 2, label = "torch", note = "carries a torch for the Lyceum's braziers" } } },
     [229] = { name = "Blackrock Spire",
         bosses = { "Highlord Omokk", "Shadow Hunter Vosh'gajin", "War Master Voone", "Mother Smolderweb", "Urok Doomhowl", "Quartermaster Zigris", "Halycon",
             "Gizrul the Slavener", "Overlord Wyrmthalak", "Pyroguard Emberseer", "Solakar Flamewreath", "Goraluk Anvilcrack", "Warchief Rend Blackhand", "Gyth",
@@ -132,17 +139,21 @@ local INSTANCES = {
     ["The Drowned City"] = { name = "The Drowned City",
         bosses = { "Zul'Alai", "Var'Taka", "Primeval Elemental", "Captain Dreadrise", "Deathless Marrow", "Min'loth the Serpent" },
         rares = { "Umbra", "Gill", '"Pyromancer" Braxton' } }, -- Braxton by one guide only (Warcraft Tavern), quotes and all
-    -- Krol'dok Stronghold (40-45, Riverglades); one guide has "Handler Ashka" and "Overseer Mugg"
+    -- Krol'dok Stronghold (40-45, Riverglades; map 3039 on this client); one guide has "Handler Ashka" and
+    -- "Overseer Mugg". Kroog is its rare (warcraft.wiki.gg, foreverchanges.pro) - not yet met by this addon.
     ["Krol'dok Stronghold"] = { name = "Krol'dok Stronghold",
-        bosses = { "Slavecrusher Grox", "Twilight Commander Zarmok", "War Handler Ashka", "Nar'gurk", "Bossman Toof", "Overlord Mugg" }, rares = {} },
+        bosses = { "Slavecrusher Grox", "Twilight Commander Zarmok", "War Handler Ashka", "Nar'gurk", "Bossman Toof", "Overlord Mugg" },
+        rares = { "Kroog" } },
     -- Alcaz Prison (48-53, Dustwallow Marsh; announced as Alcaz Island Prison): the order is disputed, The
     -- Questioner second by players' reports
     ["Alcaz Prison"] = { name = "Alcaz Prison", aliases = { "Alcaz Island Prison" },
         bosses = { "Overseer Wrex", "The Questioner", "Tidemistress Ca'zass", "Katerina the Cleaner", "Blazeroar" }, rares = {} },
-    -- Blackmaw Hold (55-60, Azshara)
+    -- Blackmaw Hold (55-60, Azshara; map 2974 on this client). Five rares, not one: the Wanderer and the
+    -- Matriarch are rare elites in the client's own creature cache (2026-12-02), all five were met in there
+    -- by the user's shaman, and the guides (Warcraft Tavern, method.gg, foreverchanges.pro) spell them so.
     ["Blackmaw Hold"] = { name = "Blackmaw Hold",
         bosses = { "Withermaw", "Impaan the Imprisoner", "Elder Shaman Bloodmane", "Bonesnout the Unbroken", "Varrox Bleakhoof", "Blackmaw Behemoth", "Unbound Spirit" },
-        rares = { "Moontouched Wanderer" } },
+        rares = { "Moontouched Wanderer", "Tunnelweb Matriarch", "Gortek the Apprentice", "Sabella No-Eyes", "Mopes" } },
     -- Shaper's Terrace (58-60, Un'Goro Crater): one guide's list, in no known order (Cinder, Snowtalon and
     -- Vitrix are named in the hotfixes of 2026-11-09); its "Ravasaur Hunters" is a pack, not a name
     ["Shaper's Terrace"] = { name = "Shaper's Terrace",
@@ -287,6 +298,11 @@ local function listed(current, name)
     if not (current and current.data) then
         return nil
     end
+    for _, mob in ipairs(current.data.mobs or {}) do
+        if mob.name == name then
+            return "special"
+        end
+    end
     for _, boss in ipairs(current.data.bosses or {}) do
         if boss == name then
             return "boss"
@@ -301,7 +317,8 @@ local function listed(current, name)
 end
 
 ------------------------------------------------------------------------
--- The rows: { { name, kind = "boss" | "rare", done, source = "list" | "learned" } ... }, current
+-- The rows: { { name, kind = "special" | "boss" | "rare", done, source = "list" | "learned",
+-- marker, label, note (a special's own) } ... }, current
 ------------------------------------------------------------------------
 function Dungeons:Rows()
     if ns:GetOption("dungeon") == false or not ns.db then
@@ -321,6 +338,13 @@ function Dungeons:Rows()
         list[#list + 1] = { name = name, kind = kind, done = entry.killed[name] and true or false, source = source }
     end
     if current.data then
+        for _, mob in ipairs(current.data.mobs or {}) do
+            if not seen[mob.name] then
+                seen[mob.name] = true
+                list[#list + 1] = { name = mob.name, kind = "special", done = false, source = "list",
+                    marker = mob.marker, label = mob.label, note = mob.note }
+            end
+        end
         for _, name in ipairs(current.data.bosses or {}) do
             add(name, "boss", "list")
         end
@@ -362,6 +386,11 @@ local function kindOf(unit)
     return nil
 end
 
+-- What the looks came to, this session, for the report: learning that never happens (not one rare learned
+-- in twenty dungeons, a saved file of 2026-12-03) must be told apart from rares that were never there.
+-- `unreadable` = a unit the client would not name (in a fight it keeps names to itself).
+local observed = { units = 0, unreadable = 0, noKind = 0, rares = 0, bosses = 0, afterFight = 0 }
+
 function Dungeons:Observe(unit)
     if not ns.db or ns:GetOption("dungeon") == false then
         return
@@ -370,15 +399,25 @@ function Dungeons:Observe(unit)
     if not current then
         return
     end
-    if readable(UnitExists, unit) ~= true or readable(UnitIsPlayer, unit) == true then
+    local exists = many(UnitExists, unit)
+    if exists == nil then
+        observed.unreadable = observed.unreadable + 1
+        return
+    end
+    if exists[1] ~= true or readable(UnitIsPlayer, unit) == true then
         return
     end
     local name = readable(UnitName, unit)
     if type(name) ~= "string" or name == "" then
+        observed.unreadable = observed.unreadable + 1
         return
     end
+    observed.units = observed.units + 1
     local entry = store(current.key)
     local known = listed(current, name) or entry.learned[name]
+    if known == "special" then
+        return -- one of many: nothing to learn, and a dead one crosses nothing off
+    end
     local changed = false
     if not known then
         local kind = kindOf(unit)
@@ -389,7 +428,10 @@ function Dungeons:Observe(unit)
             entry.learned[name] = kind
             known = kind
             changed = true
+            observed[kind == "rare" and "rares" or "bosses"] = observed[kind == "rare" and "rares" or "bosses"] + 1
             ns:Log("dungeon_learned", { key = current.key, name = name, kind = kind })
+        elseif many(UnitClassification, unit) == nil then
+            observed.noKind = observed.noKind + 1
         end
     end
     if known and not entry.killed[name] and readable(UnitIsDeadOrGhost, unit) == true then
@@ -512,6 +554,25 @@ ns:On("UNIT_TARGET", function(_, unit)
         Dungeons:Observe(unit .. "target")
     end
 end)
+-- IN A FIGHT the client keeps a unit's name to itself, and a rare is seldom looked at before the pull: once
+-- the fight is over, whoever is still your target or a group member's - the corpse, as a rule - is looked
+-- at again, now with a name.
+ns:Listen("COMBAT_END", function()
+    if not Dungeons.current then
+        return
+    end
+    observed.afterFight = observed.afterFight + 1
+    Dungeons:Observe("target")
+    Dungeons:Observe("mouseover")
+    for index = 1, 4 do
+        Dungeons:Observe("party" .. index .. "target")
+    end
+    if readable(IsInRaid) == true then
+        for index = 1, 40 do
+            Dungeons:Observe("raid" .. index .. "target")
+        end
+    end
+end)
 ns:On("ENCOUNTER_END", function(_, _, encounterName, _, _, success)
     Dungeons:EncounterEnded(encounterName, success)
 end)
@@ -540,6 +601,8 @@ function Dungeons:Describe()
         learned = learned,
         killed = killed,
         known = 0,
+        observed = { units = observed.units, unreadable = observed.unreadable, noKind = observed.noKind,
+            rares = observed.rares, bosses = observed.bosses, afterFight = observed.afterFight },
         -- what else this client might offer one day
         encounterJournal = type(C_EncounterJournal) == "table" and "C_EncounterJournal present" or "none",
         vignettes = type(C_VignetteInfo) == "table" and "C_VignetteInfo present" or "none",

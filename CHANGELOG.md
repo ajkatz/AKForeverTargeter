@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Blackrock Depths: the Shadowforge Flame Keeper has a row of its own**, on top of the dungeon's rows,
+  and the **circle** is its marker - always, and nobody else's in there. A corpse is passed over for the
+  next name, and the row is never crossed off: the Lyceum is full of them.
+- **The rares that were missing.** Blackmaw Hold has five, not one: Tunnelweb Matriarch, Gortek the
+  Apprentice, Sabella No-Eyes and Mopes join the Moontouched Wanderer. Krol'dok Stronghold has Kroog.
+- **A rare met in a fight is learned when the fight is over.** In combat the game keeps a unit's name to
+  itself, so a rare that was first looked at after the pull was never remembered. Your target and your
+  group's targets are now looked at again the moment the fight ends.
+- **Inside, the dungeon's own rows always fit.** Blackrock Spire has sixteen bosses and eight rares: the
+  last rares waited off the panel until bosses died. The dungeon's rows and what you typed are all shown;
+  the quest rows take what is left of twenty.
+
 - **One character, one profile - a surname is no realm.** Since 2026-11-23 the game names no realm at
   login for characters it named one for the day before. The addon then took the surname for the realm and
   began a second, empty profile ("Chain - Rain" beside "Chain Rain - Realm"): everything saved for that

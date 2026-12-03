@@ -77,6 +77,14 @@ and from a dead boss on your target, under your mouse or on a party member's tar
 the marks, walking in afresh clears them. `/akt dungeon list` prints what is known about where you are, `/akt dungeon
 off` turns the rows off.
 
+In a fight the client keeps a unit's name to itself, so a rare first looked at after the pull is learned
+when the fight ends: your target and your group's targets are looked at again then. The dungeon's own rows
+always fit, however many there are; the quest rows take what is left of twenty.
+
+**A mob the run turns on** has a row of its own on top of the dungeon's, with a marker that is its alone in
+there: the **Shadowforge Flame Keeper** of Blackrock Depths, the torch bearer of the Lyceum, is always the
+circle. There are many of them, so the row passes over a corpse and is never crossed off.
+
 Inside, the panel is about the dungeon and nothing else: its bosses and rares first, the mobs of the
 dungeon's own quests below them, the dead below those. A quest is the dungeon's own when the dungeon's map
 carries it or - this client will not say which map you are on in there, measured in the Wailing Caverns -

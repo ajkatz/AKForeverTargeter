@@ -1415,6 +1415,7 @@ scenario("the five that opened at launch, by their names: The Drowned City, Krol
     Mock.enterInstance(6002, "Krol'dok Stronghold", "party")
     equal(rowFor(ns, "dg:6002:Slavecrusher Grox").slot, 1)
     check(rowFor(ns, "dg:6002:Overlord Mugg"), "and its overlord")
+    equal(rowFor(ns, "dg:6002:Kroog").kind, "rare", "and its rare")
     Mock.enterInstance(nil)
     Mock.enterInstance(6003, "Alcaz Prison", "party")
     check(rowFor(ns, "dg:6003:Overseer Wrex") and rowFor(ns, "dg:6003:Blazeroar"), "Alcaz Prison")
@@ -1425,9 +1426,106 @@ scenario("the five that opened at launch, by their names: The Drowned City, Krol
     Mock.enterInstance(nil)
     Mock.enterInstance(6005, "Blackmaw Hold", "party")
     check(rowFor(ns, "dg:6005:Withermaw") and rowFor(ns, "dg:6005:Unbound Spirit") and rowFor(ns, "dg:6005:Moontouched Wanderer"), "Blackmaw Hold")
+    for _, rare in ipairs({ "Tunnelweb Matriarch", "Gortek the Apprentice", "Sabella No-Eyes", "Mopes" }) do
+        local row = rowFor(ns, "dg:6005:" .. rare)
+        check(row, "Blackmaw Hold's rare " .. rare); equal(row.kind, "rare")
+        check(row.slot > rowFor(ns, "dg:6005:Unbound Spirit").slot, "after the bosses")
+    end
     Mock.enterInstance(nil)
     Mock.enterInstance(6006, "Shaper's Terrace", "party")
     check(rowFor(ns, "dg:6006:Titanosaur") and rowFor(ns, "dg:6006:Nanaya"), "Shaper's Terrace")
+    Mock.enterInstance(nil)
+end)
+
+scenario("Blackrock Depths: the Shadowforge Flame Keeper has a row of its own on top of the dungeon's, and the circle is its marker - nobody else's, whoever held it before; there are many of them, so a dead one crosses nothing off", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    -- seven names typed in out in the world: the seventh holds the circle
+    for _, name in ipairs({ "one", "two", "three", "four", "five", "six", "seven" }) do
+        ns.Panel:AddCustom(name)
+    end
+    equal(rowFor(ns, "custom:seven").marker, 2, "out in the world the circle is anybody's")
+    Mock.enterInstance(230, "Blackrock Depths", "party")
+    local keeper = rowFor(ns, "dg:230:Shadowforge Flame Keeper")
+    check(keeper, "a row of its own, by the name the game spells in three words")
+    equal(keeper.kind, "special"); equal(keeper.progress, "torch"); equal(keeper.text, "Shadowforge Flame Keeper")
+    equal(keeper.marker, 2, "the circle")
+    equal(keeper.slot, 8, "on top of the dungeon's rows, under what you typed")
+    check(rowFor(ns, "dg:230:Lord Roccor").slot > keeper.slot, "the bosses below it")
+    check(keeper.macro:find("/targetexact Shadowforge Flame Keeper\n/cleartarget [dead]", 1, true), "an exact name, and a corpse is no find: " .. keeper.macro)
+    check(keeper.macro:find("/tm [exists,nodead] !2", 1, true), "marked with the circle")
+    equal(rowFor(ns, "custom:seven").marker, 1, "whoever held the circle takes the next free marker")
+    local holders = 0
+    for _, entry in ipairs(ns.Panel:Describe().inUse) do
+        if entry.marker == 2 then
+            holders = holders + 1
+        end
+    end
+    equal(holders, 1, "the circle is the Flame Keeper's alone")
+    local any = ns.Panel:Describe().any.macro
+    check(any:find("/targetexact [noexists] Shadowforge Flame Keeper\n/cleartarget [dead]\n/tm [exists,nodead] ~2", 1, true), "the any key knows it, circle and all: " .. any)
+    check(rowFor(ns, "dg:230:Panzor the Invincible") and rowFor(ns, "dg:230:Princess Moira Bronzebeard"), "and every row of the dungeon still fits")
+
+    -- one of them dead at your feet: the next one carries a torch too
+    state.units.target = { name = "Shadowforge Flame Keeper", dead = true, classification = "normal", level = 52 }
+    Mock.fire("PLAYER_TARGET_CHANGED")
+    keeper = rowFor(ns, "dg:230:Shadowforge Flame Keeper")
+    equal(keeper.done, false, "never crossed off"); equal(keeper.marker, 2); equal(keeper.slot, 8)
+    state.units.target = nil
+
+    -- markers switched off: no circle either
+    SlashCmdList.AKFOREVERTARGETER("mark off")
+    equal(rowFor(ns, "dg:230:Shadowforge Flame Keeper").marker, nil)
+    SlashCmdList.AKFOREVERTARGETER("mark on")
+    equal(rowFor(ns, "dg:230:Shadowforge Flame Keeper").marker, 2, "and back")
+
+    -- out of the dungeon the circle is anybody's again; the typed rows keep what they have
+    Mock.enterInstance(nil)
+    equal(rowFor(ns, "dg:230:Shadowforge Flame Keeper"), nil)
+    equal(rowFor(ns, "custom:seven").marker, 1, "a marker never changes under your hands without need")
+end)
+
+scenario("inside, the dungeon's own rows always fit: Blackrock Spire's sixteen bosses and eight rares are all there from the first step (Jed Runewatcher too), and the quest rows wait", function()
+    local ns = start()
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    local dungeonRows = 0
+    for _, entry in ipairs(ns.Panel:Describe().inUse) do
+        if entry.key:find("^dg:229:") then
+            dungeonRows = dungeonRows + 1
+        end
+    end
+    equal(dungeonRows, 24, "sixteen bosses and eight rares")
+    check(rowFor(ns, "dg:229:Jed Runewatcher") and rowFor(ns, "dg:229:Burning Felguard"), "the last rares on the list are not cut")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil, "the dungeon first: a quest row waits when the dungeon fills the panel")
+    check(ns.Panel.state:find("2 more did not fit", 1, true), "and the panel says so: " .. ns.Panel.state)
+    Mock.enterInstance(nil)
+end)
+
+scenario("a rare met in a fight is learned when the fight is over: in combat the client will not name a unit, afterwards your target and the group's targets are looked at again; the report counts what could not be read", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(999, "The Sunken Vault", "party")
+    Mock.setCombat(true)
+    state.secretApis.UnitName = true
+    state.units.target = { name = "Gorewing the Lost", classification = "rareelite", level = 22 }
+    Mock.fire("PLAYER_TARGET_CHANGED")
+    state.units.party2target = { name = "Vault Lurker", classification = "rare", level = 21, dead = true }
+    Mock.fire("UNIT_TARGET", "party2")
+    equal((ns.db.dungeons["999"] or { learned = {} }).learned["Gorewing the Lost"], nil, "nothing to learn from a name the client keeps to itself")
+    equal(ns.Dungeons:Describe().observed.unreadable, 2, "counted for the report")
+    -- it dies, the fight ends, the corpse is still your target
+    state.units.target.dead = true
+    state.secretApis.UnitName = nil
+    Mock.setCombat(false)
+    local learned = rowFor(ns, "dg:999:Gorewing the Lost")
+    check(learned, "learned after the fight from the target you still hold"); equal(learned.kind, "rare"); equal(learned.done, true, "and seen dead")
+    check(rowFor(ns, "dg:999:Vault Lurker"), "a group member's target counts too")
+    equal(ns.Dungeons:Describe().observed.rares, 2)
+    Mock.enterInstance(nil)
+    Mock.enterInstance(999, "The Sunken Vault", "party")
+    equal(rowFor(ns, "dg:999:Gorewing the Lost").done, false, "there, and alive, next visit")
     Mock.enterInstance(nil)
 end)
 
