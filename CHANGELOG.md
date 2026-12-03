@@ -1,6 +1,6 @@
 # AKForeverTargeter
 
-## Unreleased
+## 0.3.2
 
 - **Blackrock Depths: the Shadowforge Flame Keeper has a row of its own**, on top of the dungeon's rows,
   and the **circle** is its marker - always, and nobody else's in there. A corpse is passed over for the
