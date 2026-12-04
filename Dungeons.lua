@@ -5,8 +5,10 @@
 -- ask. A built-in list covers the dungeons and raids (keyed by the instance's map id, with its name as the
 -- fallback), and what your group actually meets corrects and extends it: a rare (UnitClassification rare /
 -- rareelite) or a skull-level boss seen on your target, under the mouse or on a party member's target is
--- remembered for that instance. A 5-man boss with an ordinary level looks like elite trash to an addon, so
--- new dungeons fill in their rares by themselves and their bosses through '/akt hint' or the next list.
+-- remembered for that instance - WHERE THE CLIENT NAMES IT, which inside an instance it does not through
+-- UnitName (see tooltipName below): in there the list is what counts until the tooltip proves a second
+-- way. A 5-man boss with an ordinary level looks like elite trash to an addon, so new dungeons get their
+-- bosses through '/akt hint' or the next list.
 --
 -- DEAD. A listed mob seen dead - targeted, moused over, or on a group member's target, which is all the
 -- client lets an addon see - is marked killed for this visit: its row goes dim and sorts last, so the panel
@@ -25,6 +27,12 @@
 -- A MOB WORTH A ROW OF ITS OWN (`mobs` in the list: kind "special") is neither boss nor rare: trash the run
 -- turns on, like the torch bearers of the Lyceum. It sits on top of the dungeon's rows, may name the marker
 -- that is its own (nobody else gets that one in there), and is never crossed off - there are many of them.
+--
+-- AN INSTANCE WITH TWO WAYS THROUGH (`wings` in the list: Blackrock Spire's Lower and Upper) shows the side
+-- you took and nothing of the other: its bosses and its rares. Which side is read from where you walk - the
+-- client names the room you are in, in there too - and from a boss of one side going down; the latest of the
+-- two decides. At the entrance, and in a room both sides share, nothing changes: every row until you chose.
+-- A fresh visit starts undecided again.
 --
 -- Rules as everywhere in this addon: only reads on units, every answer through the secret check, nothing
 -- protected touched here (Panel.lua places the rows, out of combat).
@@ -84,7 +92,24 @@ local INSTANCES = {
         bosses = { "Highlord Omokk", "Shadow Hunter Vosh'gajin", "War Master Voone", "Mother Smolderweb", "Urok Doomhowl", "Quartermaster Zigris", "Halycon",
             "Gizrul the Slavener", "Overlord Wyrmthalak", "Pyroguard Emberseer", "Solakar Flamewreath", "Goraluk Anvilcrack", "Warchief Rend Blackhand", "Gyth",
             "The Beast", "General Drakkisath" },
-        rares = { "Bannok Grimaxe", "Crystal Fang", "Ghok Bashguud", "Spirestone Butcher", "Spirestone Battle Lord", "Spirestone Lord Magus", "Burning Felguard", "Jed Runewatcher" } },
+        rares = { "Bannok Grimaxe", "Crystal Fang", "Ghok Bashguud", "Spirestone Butcher", "Spirestone Battle Lord", "Spirestone Lord Magus", "Burning Felguard", "Jed Runewatcher" },
+        -- Lower or Upper (the user, 2026-12-03: "when you pick a direction in blackrock spire - lower or upper
+        -- it should filter to just those bosses (normal and rare)"). The rooms are the client's own names
+        -- (its building-area table, build 71091; it spells Tazz'Alor both ways), and it does name them in
+        -- there: "Blackrock Stadium" and "The Rookery" in a saved log of an Upper run. Left out on purpose,
+        -- because both sides walk them or nobody could say which side they are on: Hordemar City (it starts
+        -- at the entrance), Hall of Blackhand (the entrance hall, and Jed's hall upstairs), The Molten Span.
+        wings = {
+            { key = "lower", name = "Lower",
+                rooms = { "Mok'Doom", "Tazz'Alor", "Tazz'Alaor", "Skitterweb Tunnels", "The Storehouse", "Chamber of Battle", "Halycon's Lair" },
+                names = { "Highlord Omokk", "Shadow Hunter Vosh'gajin", "War Master Voone", "Mother Smolderweb", "Urok Doomhowl", "Quartermaster Zigris", "Halycon",
+                    "Gizrul the Slavener", "Overlord Wyrmthalak",
+                    "Bannok Grimaxe", "Crystal Fang", "Ghok Bashguud", "Spirestone Butcher", "Spirestone Battle Lord", "Spirestone Lord Magus", "Burning Felguard" } },
+            { key = "upper", name = "Upper",
+                rooms = { "Dragonspire Hall", "Hall of Binding", "The Rookery", "Blackrock Stadium", "The Furnace", "Spire Throne" },
+                names = { "Pyroguard Emberseer", "Solakar Flamewreath", "Goraluk Anvilcrack", "Warchief Rend Blackhand", "Gyth", "The Beast", "General Drakkisath",
+                    "Jed Runewatcher" } },
+        } },
     [429] = { name = "Dire Maul",
         bosses = { "Pusillin", "Zevrim Thornhoof", "Hydrospawn", "Lethtendris", "Alzzin the Wildshaper", "Tendris Warpwood", "Illyanna Ravenoak", "Magister Kalendris",
             "Immol'thar", "Prince Tortheldrin", "Guard Mol'dar", "Stomper Kreeg", "Guard Fengus", "Guard Slip'kik", "Captain Kromcrush", "Cho'Rush the Observer", "King Gordok" },
@@ -174,6 +199,19 @@ Dungeons.OUTSIDE = OUTSIDE
 
 local BY_NAME = {} -- the instance's name is the fallback key, should this client number its maps differently
 for _, data in pairs(INSTANCES) do
+    if data.wings then
+        -- room -> side, mob -> side, side -> its name: asked on every step, so looked up, not searched
+        data.wingOfRoom, data.wingOfName, data.wingName = {}, {}, {}
+        for _, wing in ipairs(data.wings) do
+            data.wingName[wing.key] = wing.name
+            for _, room in ipairs(wing.rooms) do
+                data.wingOfRoom[room] = wing.key
+            end
+            for _, name in ipairs(wing.names) do
+                data.wingOfName[name] = wing.key
+            end
+        end
+    end
     BY_NAME[data.name] = data
     for _, alias in ipairs(data.aliases or {}) do
         BY_NAME[alias] = data -- a name it went by before launch, should the client still call it that
@@ -217,6 +255,45 @@ local function store(key)
         ns.db.dungeons[key] = entry
     end
     return entry
+end
+
+-- The side you took, of an instance with two ways through: kept with the visit's kill marks (over a /reload,
+-- and on the way back after a death), cleared when a visit starts. True when that changed the answer.
+local function takeWing(current, wing, how, what)
+    if not (ns.db and current and current.data and current.data.wingName and current.data.wingName[wing]) then
+        return false
+    end
+    local entry = store(current.key)
+    if entry.wing == wing then
+        return false
+    end
+    ns:Log("dungeon_wing", { key = current.key, wing = wing, was = entry.wing, how = how, what = what })
+    entry.wing = wing
+    return true
+end
+
+-- the room you stand in, if it belongs to one side only
+local function wingOfRoom(current, facts)
+    local rooms = current and current.kind ~= "outside" and current.data and current.data.wingOfRoom
+    if not rooms then
+        return nil
+    end
+    for _, field in ipairs({ "subzone", "minimap" }) do
+        local text = facts[field]
+        local wing = type(text) == "string" and rooms[text] or nil
+        if wing then
+            return wing, text
+        end
+    end
+    return nil
+end
+
+-- a boss of one side went down: that is the side you are on
+local function wingOfKill(current, name)
+    local wing = current.data and current.data.wingOfName and current.data.wingOfName[name]
+    if wing then
+        takeWing(current, wing, "kill", name)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -337,6 +414,21 @@ function Dungeons:Rows()
         seen[name] = true
         list[#list + 1] = { name = name, kind = kind, done = entry.killed[name] and true or false, source = source }
     end
+    -- the side you took: what belongs to the other one has no row (what belongs to neither, or was learned
+    -- in here, always has)
+    local wingOf = current.data and current.data.wingOfName
+    local wing = wingOf and current.data.wingName[entry.wing] and entry.wing or nil
+    local otherSide = 0
+    if wing then
+        current.wing, current.wingName = wing, current.data.wingName[wing]
+        for name, side in pairs(wingOf) do
+            if side ~= wing then
+                seen[name] = true
+                otherSide = otherSide + 1
+            end
+        end
+    end
+    current.otherSide = otherSide
     if current.data then
         for _, mob in ipairs(current.data.mobs or {}) do
             if not seen[mob.name] then
@@ -388,8 +480,63 @@ end
 
 -- What the looks came to, this session, for the report: learning that never happens (not one rare learned
 -- in twenty dungeons, a saved file of 2026-12-03) must be told apart from rares that were never there.
--- `unreadable` = a unit the client would not name (in a fight it keeps names to itself).
-local observed = { units = 0, unreadable = 0, noKind = 0, rares = 0, bosses = 0, afterFight = 0 }
+--   units = named, one way or the other; unreadable = never named, which is noUnit (the client would not
+--   even say whether there is one) + noName (it would not say who);
+--   byTooltip / tooltipAsked / tooltipSecret / tooltipEmpty / tooltipGaveUp: the second way to a name, below;
+--   namelessRare / namelessBoss / namelessDead: what the client DID say about a unit it would not name.
+local observed = { units = 0, unreadable = 0, noUnit = 0, noName = 0, noKind = 0, rares = 0, bosses = 0, afterFight = 0,
+    byTooltip = 0, tooltipAsked = 0, tooltipSecret = 0, tooltipEmpty = 0, tooltipGaveUp = false,
+    namelessRare = 0, namelessBoss = 0, namelessDead = 0 }
+
+-- WHO IS IT, WHEN UnitName WILL NOT SAY. Inside a dungeon or raid the client keeps the name of every mob to
+-- itself, fight or no fight (its own rule: a unit's identity is secret unless the unit is a player's or in
+-- your group; out in the world it names them. Measured 2026-12-03: an Upper Spire run, 4,962 looks, not one
+-- name, fifteen of them right after a fight - while quest givers out in the world were named all evening).
+-- So in there UnitName alone learns nothing, ever. The unit's own tooltip carries the name as its first
+-- line, and whether the client hands THAT to an addon in there is not written anywhere: it is asked, out
+-- of a fight only (the look after the fight is the one that matters), for a rare or a skull only (nothing
+-- else could be learned), not more than twice a second - and after TOOLTIP_TRIES asks without one name the
+-- question is settled for the session. The counters above tell the report which way it went.
+local UNIT_NAME_LINE = (type(Enum) == "table" and type(Enum.TooltipDataLineType) == "table" and Enum.TooltipDataLineType.UnitName) or 2
+local TOOLTIP_EVERY = 0.5
+local TOOLTIP_TRIES = 25
+local lastTooltipAsk = nil
+
+local function tooltipName(unit, dead)
+    if observed.tooltipGaveUp or type(C_TooltipInfo) ~= "table" or InCombatLockdown() then
+        return nil
+    end
+    local now = GetTime()
+    if lastTooltipAsk and now - lastTooltipAsk < TOOLTIP_EVERY then
+        return nil
+    end
+    lastTooltipAsk = now
+    observed.tooltipAsked = observed.tooltipAsked + 1
+    local name
+    local data = readable(C_TooltipInfo.GetUnit, unit)
+    local line = type(data) == "table" and type(data.lines) == "table" and data.lines[1] or nil
+    if type(line) ~= "table" then
+        observed.tooltipEmpty = observed.tooltipEmpty + 1
+    elseif ns.IsSecret(line.type) or ns.IsSecret(line.leftText) then
+        observed.tooltipSecret = observed.tooltipSecret + 1
+    elseif (line.type == nil or line.type == UNIT_NAME_LINE) and type(line.leftText) == "string" and line.leftText ~= "" then
+        name = line.leftText
+        -- (a corpse may be titled as one: "Corpse of %s")
+        if dead and type(CORPSE_TOOLTIP) == "string" and not ns.IsSecret(CORPSE_TOOLTIP) then
+            local pattern = "^" .. string.gsub(string.gsub(CORPSE_TOOLTIP, "[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"), "%%s", "(.+)") .. "$"
+            name = string.match(name, pattern) or name
+        end
+    else
+        observed.tooltipEmpty = observed.tooltipEmpty + 1
+    end
+    if name then
+        observed.byTooltip = observed.byTooltip + 1
+    elseif observed.byTooltip == 0 and observed.tooltipAsked >= TOOLTIP_TRIES then
+        observed.tooltipGaveUp = true
+        ns:Log("dungeon_tooltip_names", { asked = observed.tooltipAsked, secret = observed.tooltipSecret, empty = observed.tooltipEmpty, verdict = "no names from tooltips in here" })
+    end
+    return name
+end
 
 function Dungeons:Observe(unit)
     if not ns.db or ns:GetOption("dungeon") == false then
@@ -401,7 +548,7 @@ function Dungeons:Observe(unit)
     end
     local exists = many(UnitExists, unit)
     if exists == nil then
-        observed.unreadable = observed.unreadable + 1
+        observed.unreadable, observed.noUnit = observed.unreadable + 1, observed.noUnit + 1
         return
     end
     if exists[1] ~= true or readable(UnitIsPlayer, unit) == true then
@@ -409,8 +556,23 @@ function Dungeons:Observe(unit)
     end
     local name = readable(UnitName, unit)
     if type(name) ~= "string" or name == "" then
-        observed.unreadable = observed.unreadable + 1
-        return
+        -- the client will not say who: what it does say decides whether the tooltip is worth asking
+        observed.noName = observed.noName + 1
+        local kind = kindOf(unit)
+        local dead = readable(UnitIsDeadOrGhost, unit) == true
+        if kind == "rare" then
+            observed.namelessRare = observed.namelessRare + 1
+        elseif kind == "boss" then
+            observed.namelessBoss = observed.namelessBoss + 1
+        end
+        if dead then
+            observed.namelessDead = observed.namelessDead + 1
+        end
+        name = kind and tooltipName(unit, dead) or nil
+        if not name then
+            observed.unreadable = observed.unreadable + 1
+            return
+        end
     end
     observed.units = observed.units + 1
     local entry = store(current.key)
@@ -438,6 +600,7 @@ function Dungeons:Observe(unit)
         entry.killed[name] = true
         changed = true
         ns:Log("dungeon_dead", { key = current.key, name = name })
+        wingOfKill(current, name)
     end
     if changed and ns.Panel then
         ns.Panel:Sync()
@@ -462,6 +625,7 @@ function Dungeons:EncounterEnded(encounterName, success)
     if known and not entry.killed[encounterName] then
         entry.killed[encounterName] = true
         ns:Log("dungeon_dead", { key = current.key, name = encounterName, how = "encounter" })
+        wingOfKill(current, encounterName)
         if ns.Panel then
             ns.Panel:Sync()
         end
@@ -509,6 +673,7 @@ local function enteredWorld(event, isInitialLogin, isReloadingUi)
                 ns:Log("dungeon_returned", { key = key, name = current.name, after = clock() - back.at })
             else
                 store(key).killed = {}
+                store(key).wing = nil -- undecided again: every row until you chose
                 ns:Log("dungeon_entered", { key = key, name = current.name, kind = current.kind, listed = current.data ~= nil, how = current.how })
             end
         end
@@ -519,8 +684,11 @@ local function enteredWorld(event, isInitialLogin, isReloadingUi)
         ns:Log("dungeon_where", facts)
     end
     Dungeons.current = current
+    -- the room you walked into may be one side's own
+    local roomWing, room = wingOfRoom(current, facts)
+    local turned = roomWing ~= nil and takeWing(current, roomWing, "room", room)
     -- a subzone changes every few steps: the panel is only asked when that changed the answer
-    if ns.Panel and (moved or event ~= "ZONE_CHANGED") then
+    if ns.Panel and (moved or turned or event ~= "ZONE_CHANGED") then
         ns.Panel:Sync()
     end
 end
@@ -596,13 +764,20 @@ function Dungeons:Describe()
     return {
         option = ns:GetOption("dungeon") ~= false,
         current = current and { key = current.key, name = current.name, kind = current.kind, listed = current.data ~= nil, how = current.how } or "not in an instance",
+        -- the side taken, of an instance with two ways through ("undecided": every row shows)
+        wing = current and current.data and current.data.wings and (entry and entry.wing or "undecided") or nil,
         where = self:Where(), -- (taken at logout, this is the world coming down: the log's dungeon_where entries are the ones to trust)
         instanceInfo = info and { name = info[1], type = info[2], difficultyID = info[3], mapID = info[8] } or "unreadable",
         learned = learned,
         killed = killed,
         known = 0,
-        observed = { units = observed.units, unreadable = observed.unreadable, noKind = observed.noKind,
-            rares = observed.rares, bosses = observed.bosses, afterFight = observed.afterFight },
+        observed = (function()
+            local copy = {}
+            for key, value in pairs(observed) do
+                copy[key] = value
+            end
+            return copy
+        end)(),
         -- what else this client might offer one day
         encounterJournal = type(C_EncounterJournal) == "table" and "C_EncounterJournal present" or "none",
         vignettes = type(C_VignetteInfo) == "table" and "C_VignetteInfo present" or "none",
@@ -634,6 +809,10 @@ ns:RegisterCommand("dungeon", "'/akt dungeon off': no rows for the instance's bo
     end
     ns:Print(current.name .. (current.data and "" or " (not in the built-in list: what you meet is remembered)")
         .. " - known by " .. tostring(current.how) .. ":")
+    if current.data and current.data.wings then
+        ns:Print(current.wingName and (current.wingName .. " only - the other side's " .. tostring(current.otherSide) .. " are left out.")
+            or "no side taken yet: every row shows until you walk into one side's rooms or one of its bosses dies.")
+    end
     for _, row in ipairs(rows or {}) do
         print("   " .. row.name .. " - " .. row.kind .. (row.source == "learned" and ", learned" or "") .. (row.done and ", dead" or ""))
     end

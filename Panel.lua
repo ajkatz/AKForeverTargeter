@@ -67,6 +67,7 @@ local syncBooked = false
 local hiddenCount = 0
 local elsewhereCount = 0 -- rows left out because that quest's business is on another map
 local cutCount = 0       -- rows that did not fit
+local sideNote = nil     -- "Upper" / "Lower": the side of the instance the dungeon rows are held to
 local decisions = {}     -- the last pass, quest by quest: here or not and why, what each objective names - for the report
 local cutKeys = {}       -- ... and the rows that did not fit
 local hiddenList = {} -- what a right-click hid, in the tracker's order: { key, names, title }
@@ -248,6 +249,7 @@ end
 local function wanted(record)
     local list = {}
     hiddenCount, elsewhereCount, cutCount = 0, 0, 0
+    sideNote = nil
     if not ns:GetOption("tracker") then
         return list
     end
@@ -285,6 +287,13 @@ local function wanted(record)
     end
     if inside and zoneOnly then
         Panel.zoneNote = "in " .. tostring(dungeon.name) .. ": the dungeon's own only (" .. tostring(whyHere) .. ")"
+    end
+    -- the side you took in there (Blackrock Spire's Lower or Upper): the other side's rows are left out,
+    -- and the header says which side this is - the one sign that they are missing on purpose
+    local dungeonTitle = dungeon and dungeon.name or nil
+    if inside and dungeon.wingName then
+        sideNote = dungeon.wingName
+        dungeonTitle = dungeon.name .. ", " .. dungeon.wingName
     end
     -- what you typed in: on top, never cut, wherever you are
     for index, name in ipairs(Panel.Custom()) do
@@ -415,7 +424,7 @@ local function wanted(record)
             order = (entry.done and 700 or -1000) + index
         end
         add({ key = "dg:" .. dungeon.key .. ":" .. entry.name, kind = entry.kind, questID = 0,
-            order = order, index = 0, names = { entry.name }, title = dungeon.name,
+            order = order, index = 0, names = { entry.name }, title = dungeonTitle,
             progress = entry.done and "dead" or entry.label or entry.kind, done = entry.done,
             ownMarker = entry.marker, note = entry.note })
     end
@@ -584,6 +593,9 @@ local function updateTitle()
     end
     -- the title never changes; the counts sit in a small dim note beside it, which the title yields to
     local notes = {}
+    if sideNote then
+        notes[#notes + 1] = sideNote
+    end
     if cutCount > 0 then
         notes[#notes + 1] = "+" .. cutCount .. " more"
     end
@@ -1112,6 +1124,7 @@ function Panel:Describe()
         inUse = list,
         hidden = hiddenCount,
         elsewhere = elsewhereCount,
+        side = sideNote,
         typed = Panel.Custom(),
         typeIn = ns:GetOption("typein") ~= false,
         -- the last full pass, taken while the world was there: why each tracked quest has its rows or none

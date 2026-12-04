@@ -77,9 +77,19 @@ and from a dead boss on your target, under your mouse or on a party member's tar
 the marks, walking in afresh clears them. `/akt dungeon list` prints what is known about where you are, `/akt dungeon
 off` turns the rows off.
 
-In a fight the client keeps a unit's name to itself, so a rare first looked at after the pull is learned
-when the fight ends: your target and your group's targets are looked at again then. The dungeon's own rows
+Inside a dungeon or raid the client keeps every mob's name to itself (`UnitName` answers with a secret,
+in a fight and out of one; out in the world it names them). There the addon asks the mob's own tooltip
+for its name line instead - for a rare or a skull-level mob, out of a fight, at most twice a second - and
+your target and your group's targets are looked at again when a fight ends. Whether the client hands out
+that line in there is measured, not known: after twenty-five asks without one name the addon stops asking
+for the session, and `/akt diag` (`dungeon.observed`) says how the names came or why none did. The dungeon's own rows
 always fit, however many there are; the quest rows take what is left of twenty.
+
+**Two ways through: Blackrock Spire.** At the entrance the Spire's sixteen bosses and eight rares all have
+rows. Once you step into a room that belongs to Lower or to Upper (the game names the room you stand in),
+or a boss of one side dies, the panel keeps that side's bosses and rares and drops the other's, and the
+header says "Lower" or "Upper". The latest sign decides, so walking into the other side turns the list
+over; rooms both sides walk decide nothing. A fresh visit starts with every row again.
 
 **A mob the run turns on** has a row of its own on top of the dungeon's, with a marker that is its alone in
 there: the **Shadowforge Flame Keeper** of Blackrock Depths, the torch bearer of the Lyceum, is always the

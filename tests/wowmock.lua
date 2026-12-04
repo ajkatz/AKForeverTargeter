@@ -890,7 +890,9 @@ function Mock.install(options)
         if not u then
             return nil
         end
-        local lines = { { type = 2, leftText = u.name } }
+        state.tooltipAsks = (state.tooltipAsks or 0) + 1 -- (building a tooltip is not cheap: scenarios count them)
+        -- the name line: a corpse may be titled as one; a client may keep the line to itself
+        local lines = { { type = 2, leftText = state.secretApis.tooltipName and Mock.SECRET or u.tooltipTitle or u.name } }
         for _, line in ipairs(u.tooltip or {}) do
             lines[#lines + 1] = { type = line[1], leftText = state.secretApis.tooltipText and Mock.SECRET or line[2] }
         end

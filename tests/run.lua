@@ -1502,6 +1502,126 @@ scenario("inside, the dungeon's own rows always fit: Blackrock Spire's sixteen b
     Mock.enterInstance(nil)
 end)
 
+local function spireRows(ns)
+    local count = 0
+    for _, entry in ipairs(ns.Panel:Describe().inUse) do
+        if entry.key:find("^dg:229:") then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+scenario("Blackrock Spire, the side you took: every row at the entrance and in the rooms both sides walk; step into an Upper room and Upper's seven bosses and Jed Runewatcher are all that is left, step into a Lower room and it is Lower's nine bosses and seven rares; the header names the side", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    equal(spireRows(ns), 24, "at the entrance: both sides")
+    equal(ns.Panel:Describe().side, nil, "no side yet, and the header says nothing")
+    equal(ns.Dungeons:Describe().wing, "undecided")
+    -- rooms both sides walk decide nothing
+    Mock.setSubZone("Hordemar City")
+    equal(spireRows(ns), 24, "Hordemar City starts at the entrance: nothing decided")
+    Mock.setSubZone("Hall of Blackhand")
+    equal(spireRows(ns), 24, "the entrance hall: nothing decided")
+    -- through the door on the balcony
+    Mock.setSubZone("Dragonspire Hall")
+    equal(spireRows(ns), 8, "Upper: seven bosses and one rare")
+    equal(rowFor(ns, "dg:229:Pyroguard Emberseer").slot, 1, "its first boss on top")
+    check(rowFor(ns, "dg:229:General Drakkisath") and rowFor(ns, "dg:229:Jed Runewatcher"), "its last boss and its rare")
+    equal(rowFor(ns, "dg:229:Highlord Omokk"), nil, "no boss of the other side")
+    equal(rowFor(ns, "dg:229:Burning Felguard"), nil, "no rare of the other side")
+    equal(ns.Panel:Describe().side, "Upper", "the header names the side")
+    equal(ns.Dungeons:Describe().wing, "upper")
+    equal(ns.Panel.header.note.__text, "Upper", "on the panel, beside the title")
+    Mock.setSubZone("Hall of Blackhand")
+    equal(spireRows(ns), 8, "a room of both sides changes nothing once you chose")
+    Mock.setSubZone("Blackrock Stadium")
+    equal(spireRows(ns), 8, "another Upper room: the same")
+    -- down into the other side (the client spells the trolls' quarter both ways)
+    Mock.setSubZone("Tazz'Alor")
+    equal(spireRows(ns), 16, "Lower: nine bosses and seven rares")
+    equal(rowFor(ns, "dg:229:Highlord Omokk").slot, 1)
+    check(rowFor(ns, "dg:229:Overlord Wyrmthalak") and rowFor(ns, "dg:229:Burning Felguard") and rowFor(ns, "dg:229:Crystal Fang"))
+    equal(rowFor(ns, "dg:229:Jed Runewatcher"), nil, "Jed lives upstairs")
+    equal(rowFor(ns, "dg:229:General Drakkisath"), nil)
+    equal(ns.Panel:Describe().side, "Lower")
+    Mock.setSubZone("Tazz'Alaor")
+    equal(spireRows(ns), 16, "spelled the other way: the same side")
+    -- the log tells how each turn was decided
+    local turns = {}
+    for _, entry in ipairs(ns.sessionLog) do
+        if entry.k == "dungeon_wing" then
+            turns[#turns + 1] = entry.d.wing .. " by " .. entry.d.how .. " " .. entry.d.what
+        end
+    end
+    equal(table.concat(turns, "; "), "upper by room Dragonspire Hall; lower by room Tazz'Alor")
+    -- out alive and in again: a fresh visit is undecided again
+    Mock.setSubZone("")
+    Mock.enterInstance(nil)
+    equal(ns.Panel:Describe().side, nil, "out in the world: no side")
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    equal(spireRows(ns), 24, "a fresh visit: both sides until you chose")
+    Mock.enterInstance(nil)
+end)
+
+scenario("Blackrock Spire: a boss of one side going down decides as well, the latest sign wins, a /reload and the way back after a death keep the side, a rare you met in there shows on either side, a turn taken in a fight is placed after it - and a dungeon with one way through is never held to a side", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    Mock.fire("ENCOUNTER_END", 1, "Highlord Omokk", 1, 5, 0)
+    equal(spireRows(ns), 24, "a wipe decides nothing")
+    Mock.fire("ENCOUNTER_END", 1, "Highlord Omokk", 1, 5, 1)
+    equal(spireRows(ns), 16, "Omokk is down: Lower")
+    equal(rowFor(ns, "dg:229:Highlord Omokk").done, true, "and crossed off")
+    equal(ns.db.dungeons["229"].wing, "lower")
+    Mock.fire("ENCOUNTER_END", 1, "Pyroguard Emberseer", 1, 5, 1)
+    equal(spireRows(ns), 8, "Emberseer is down: Upper - the latest sign wins")
+    equal(rowFor(ns, "dg:229:Pyroguard Emberseer").done, true)
+    equal(rowFor(ns, "dg:229:Highlord Omokk"), nil, "the other side's dead have no row either")
+    -- a rare the list does not know has no side: it shows on both
+    state.units.mouseover = { name = "Gorewing the Lost", classification = "rareelite", level = 60 }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    check(rowFor(ns, "dg:229:Gorewing the Lost"), "met upstairs: a row")
+    equal(spireRows(ns), 9)
+    -- a /reload in a room of both sides
+    Mock.fire("PLAYER_ENTERING_WORLD", false, true)
+    equal(spireRows(ns), 9, "a /reload keeps the side")
+    equal(ns.Panel:Describe().side, "Upper")
+    -- dead, released, and back in
+    state.playerDead = true
+    Mock.enterInstance(nil)
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    state.playerDead = false
+    equal(spireRows(ns), 9, "the way back after a death: the same visit, the same side")
+    equal(rowFor(ns, "dg:229:Pyroguard Emberseer").done, true)
+    SlashCmdList.AKFOREVERTARGETER("dungeon list")
+    check(printed("Upper only"), "'/akt dungeon list' says which side")
+    -- a turn taken in a fight: rows are placed after it
+    Mock.setCombat(true)
+    Mock.setSubZone("Skitterweb Tunnels")
+    equal(ns.db.dungeons["229"].wing, "lower", "known at once")
+    Mock.setCombat(false)
+    Mock.nextFrame()
+    equal(spireRows(ns), 17, "after the fight: Lower's sixteen and the rare you met")
+    check(rowFor(ns, "dg:229:Gorewing the Lost") and rowFor(ns, "dg:229:Mother Smolderweb"))
+    equal(rowFor(ns, "dg:229:Jed Runewatcher"), nil)
+    Mock.setSubZone("")
+    Mock.enterInstance(nil)
+    -- one way through: no side, whatever dies and wherever you stand
+    Mock.enterInstance(36, "The Deadmines", "party")
+    Mock.setSubZone("Dragonspire Hall")
+    Mock.fire("ENCOUNTER_END", 1, "Rhahk'Zor", 1, 5, 1)
+    equal(ns.db.dungeons["36"].wing, nil)
+    equal(ns.Panel:Describe().side, nil)
+    equal(ns.Dungeons:Describe().wing, nil)
+    check(rowFor(ns, "dg:36:Edwin VanCleef"), "every boss of the Deadmines, as ever")
+    Mock.setSubZone("")
+    Mock.enterInstance(nil)
+end)
+
 scenario("a rare met in a fight is learned when the fight is over: in combat the client will not name a unit, afterwards your target and the group's targets are looked at again; the report counts what could not be read", function()
     local ns, state = start()
     state.watched = {}
@@ -1526,6 +1646,109 @@ scenario("a rare met in a fight is learned when the fight is over: in combat the
     Mock.enterInstance(nil)
     Mock.enterInstance(999, "The Sunken Vault", "party")
     equal(rowFor(ns, "dg:999:Gorewing the Lost").done, false, "there, and alive, next visit")
+    Mock.enterInstance(nil)
+end)
+
+scenario("inside a dungeon the client names no mob, fight or no fight: the tooltip's name line is the second way - a rare is learned through it and a dead one crossed off, out of a fight only, for rares and skulls only, twice a second at most; the report says how each name came", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(999, "The Sunken Vault", "party")
+    state.secretApis.UnitName = true -- as the game does in there, all the time
+    local function seen()
+        return ns.Dungeons:Describe().observed
+    end
+    -- a rare under the mouse, nobody fighting
+    state.units.mouseover = { name = "Gorewing the Lost", classification = "rareelite", level = 22 }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    local learned = rowFor(ns, "dg:999:Gorewing the Lost")
+    check(learned, "named by its tooltip: a row"); equal(learned.kind, "rare")
+    equal(seen().noName, 1, "UnitName would not say"); equal(seen().byTooltip, 1, "the tooltip did")
+    equal(seen().namelessRare, 1, "what the client did say about it: a rare")
+    equal(seen().units, 1); equal(seen().unreadable, 0)
+    -- trash: nothing to learn from it, so no tooltip is built for it
+    local asks = state.tooltipAsks
+    Mock.now = Mock.now + 5
+    state.units.mouseover = { name = "Vault Sentinel", classification = "elite", level = 23, dead = true }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    equal(state.tooltipAsks, asks, "an ordinary elite: not asked")
+    equal(seen().unreadable, 1, "counted as never named"); equal(seen().namelessDead, 1, "though seen dead")
+    equal(rowFor(ns, "dg:999:Vault Sentinel"), nil)
+    -- twice a second at most
+    Mock.now = Mock.now + 5
+    state.units.mouseover = { name = "Mire Queen", classification = "rare", level = 22 }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    check(rowFor(ns, "dg:999:Mire Queen"), "the next rare, seconds later")
+    Mock.now = Mock.now + 0.2
+    state.units.mouseover = { name = "Old Greyfin", classification = "rare", level = 22 }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    equal(rowFor(ns, "dg:999:Old Greyfin"), nil, "a fifth of a second after the last ask: not asked")
+    Mock.now = Mock.now + 0.5
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    check(rowFor(ns, "dg:999:Old Greyfin"), "half a second on: asked")
+    -- in a fight no tooltip is built; the look after the fight gets the name
+    asks = state.tooltipAsks
+    Mock.now = Mock.now + 5
+    Mock.setCombat(true)
+    state.units.target = { name = "The Drowned King", classification = "worldboss", level = -1 }
+    Mock.fire("PLAYER_TARGET_CHANGED")
+    Mock.fire("UNIT_HEALTH", "target")
+    equal(state.tooltipAsks, asks, "in a fight: not asked")
+    equal(seen().namelessBoss, 2, "a skull, twice looked at")
+    state.units.target.dead = true
+    state.units.mouseover = nil
+    Mock.now = Mock.now + 5
+    Mock.setCombat(false)
+    local king = rowFor(ns, "dg:999:The Drowned King")
+    check(king, "after the fight: named, a boss"); equal(king.kind, "boss"); equal(king.done, true, "and seen dead")
+    Mock.enterInstance(nil)
+    -- a listed rare, dead, its corpse titled as one: crossed off under its own name
+    state.units.target = nil
+    Mock.enterInstance(229, "Blackrock Spire", "party")
+    _G.CORPSE_TOOLTIP = "Corpse of %s"
+    Mock.now = Mock.now + 5
+    state.units.mouseover = { name = "Jed Runewatcher", tooltipTitle = "Corpse of Jed Runewatcher", classification = "rare", level = 59, dead = true }
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    equal(rowFor(ns, "dg:229:Jed Runewatcher").done, true, "Jed's corpse crosses Jed off")
+    equal(ns.db.dungeons["229"].learned["Corpse of Jed Runewatcher"], nil, "and no row for 'Corpse of ...'")
+    equal(ns.db.dungeons["229"].wing, "upper", "a rare of one side seen dead decides the side as well")
+    _G.CORPSE_TOOLTIP = nil
+    state.units.mouseover = nil
+    Mock.enterInstance(nil)
+end)
+
+scenario("a client that keeps the tooltip's name to itself as well: after twenty-five asks without one name the question is settled for the session - no more tooltips are built, and the report says which call said what", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(999, "The Sunken Vault", "party")
+    state.secretApis.UnitName = true
+    state.secretApis.tooltipName = true
+    state.units.mouseover = { name = "Gorewing the Lost", classification = "rareelite", level = 22 }
+    for _ = 1, 30 do
+        Mock.now = Mock.now + 1
+        Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    end
+    local seen = ns.Dungeons:Describe().observed
+    equal(state.tooltipAsks, 25, "twenty-five tooltips built, not thirty")
+    equal(seen.tooltipAsked, 25); equal(seen.tooltipSecret, 25, "every one a secret"); equal(seen.byTooltip, 0)
+    equal(seen.tooltipGaveUp, true, "settled")
+    equal(seen.noName, 30); equal(seen.unreadable, 30); equal(seen.noUnit, 0, "the client did say there was a unit")
+    equal(seen.namelessRare, 30, "and that it was a rare")
+    equal(rowFor(ns, "dg:999:Gorewing the Lost"), nil, "nothing learned from nothing")
+    local verdicts = 0
+    for _, entry in ipairs(ns.sessionLog) do
+        if entry.k == "dungeon_tooltip_names" then
+            verdicts = verdicts + 1
+        end
+    end
+    equal(verdicts, 1, "the log says so, once")
+    -- a client that will not even say whether there is a unit
+    state.secretApis.UnitExists = true
+    Mock.fire("UPDATE_MOUSEOVER_UNIT")
+    equal(ns.Dungeons:Describe().observed.noUnit, 1, "told apart from a unit without a name")
+    state.secretApis.UnitExists = nil
+    state.units.mouseover = nil
     Mock.enterInstance(nil)
 end)
 

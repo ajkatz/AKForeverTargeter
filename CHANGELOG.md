@@ -1,5 +1,22 @@
 # AKForeverTargeter
 
+## 0.3.3
+
+- **Blackrock Spire: Lower or Upper, the side you took.** At the entrance every boss and rare of the Spire
+  has its row, as before. Step into a room of one side - the game names the room you are in - or kill a
+  boss of one side, and only that side's bosses and rares stay: Upper is seven bosses and Jed Runewatcher,
+  Lower is nine bosses and seven rares. The header says which side ("Upper" / "Lower"). Walk into the
+  other side and the rows follow; a room both sides walk (Hordemar City, the Hall of Blackhand) changes
+  nothing. A rare the addon learned in there shows on either side. A `/reload` and the way back after a
+  death keep the side; walking in afresh starts with every row again.
+- **Rares inside a dungeon: a try at a second way to their names.** Inside a dungeon or raid the game
+  names no mob to an addon, in a fight or out of one - so a rare met in there was never learned and a dead
+  rare never crossed off (bosses are: the game announces their deaths by name). The addon now asks the
+  mob's own tooltip for the name instead: for rares and skull-level mobs only, out of a fight, the look
+  after a fight included. Whether the game hands that line out in there is not known yet. If it does not,
+  the addon stops asking after twenty-five tries and rares behave as before; the diag report says which
+  of the two it was.
+
 ## 0.3.2
 
 - **Blackrock Depths: the Shadowforge Flame Keeper has a row of its own**, on top of the dungeon's rows,
