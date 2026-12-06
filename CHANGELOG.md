@@ -1,5 +1,16 @@
 # AKForeverTargeter
 
+## 0.3.4
+
+- **Stratholme: Live or Undead, the side you are on.** Like Blackrock Spire's Lower and Upper. Through the
+  main gate (King's Square, Market Row, Crusaders' Square, the Scarlet Bastion) the panel keeps Live's six
+  bosses with Skul, Hearthsinger Forresten and Postmaster Malown; through the service entrance (Elders'
+  Square, the Gauntlet, Slaughter Square, the Slaughter House) it keeps Undead's six bosses with Stonespine
+  and the Black Guard Swordsmith. The header says "Live" or "Undead". A boss of one side going down
+  decides as well, and the latest sign wins: on a full run the list turns over at the gate between the
+  two. Festival Lane, which joins them, changes nothing. Until the game names a room of one side, every
+  row shows.
+
 ## 0.3.3
 
 - **Blackrock Spire: Lower or Upper, the side you took.** At the entrance every boss and rare of the Spire

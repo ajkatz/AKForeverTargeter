@@ -1622,6 +1622,105 @@ scenario("Blackrock Spire: a boss of one side going down decides as well, the la
     Mock.enterInstance(nil)
 end)
 
+local function rowsOf(ns, key)
+    local count = 0
+    for _, entry in ipairs(ns.Panel:Describe().inUse) do
+        if entry.key:find("^dg:" .. key .. ":") then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+scenario("Stratholme, the side you took: every row until the game names a room of one side; through the main gate into King's Square it is Live's six bosses and three rares, through the service entrance into Elders' Square it is Undead's six bosses and two rares; Festival Lane, which joins the two, decides nothing; a boss going down decides as well", function()
+    local ns, state = start()
+    state.watched = {}
+    Mock.watchListChanged()
+    Mock.enterInstance(329, "Stratholme", "party")
+    equal(rowsOf(ns, "329"), 17, "no room named yet: twelve bosses and five rares")
+    equal(ns.Panel:Describe().side, nil, "no side yet, and the header says nothing")
+    equal(ns.Dungeons:Describe().wing, "undecided")
+    Mock.setSubZone("Stratholme")
+    equal(rowsOf(ns, "329"), 17, "the city's own name decides nothing")
+    Mock.setSubZone("Festival Lane")
+    equal(rowsOf(ns, "329"), 17, "the lane that joins the two sides: nothing decided")
+    -- the main gate
+    Mock.setSubZone("King's Square")
+    equal(rowsOf(ns, "329"), 9, "Live: six bosses and three rares")
+    equal(rowFor(ns, "dg:329:The Unforgiven").slot, 1, "its first boss on top")
+    check(rowFor(ns, "dg:329:Balnazzar") and rowFor(ns, "dg:329:Skul") and rowFor(ns, "dg:329:Hearthsinger Forresten") and rowFor(ns, "dg:329:Postmaster Malown"),
+        "its last boss and its rares")
+    equal(rowFor(ns, "dg:329:Baron Rivendare"), nil, "no boss of the other side")
+    equal(rowFor(ns, "dg:329:Stonespine"), nil, "no rare of the other side")
+    equal(ns.Panel:Describe().side, "Live", "the header names the side")
+    equal(ns.Panel.header.note.__text, "Live", "on the panel, beside the title")
+    Mock.setSubZone("Festival Lane")
+    equal(rowsOf(ns, "329"), 9, "the lane changes nothing once you chose")
+    for _, room in ipairs({ "Market Row", "Crusaders' Square", "The Scarlet Bastion", "The Hall of Lights", "The Hoard", "The Crimson Throne" }) do
+        Mock.setSubZone(room)
+        equal(rowsOf(ns, "329"), 9, room .. ": Live still")
+    end
+    -- on through the gate at the lane's end
+    Mock.setSubZone("Elders' Square")
+    equal(rowsOf(ns, "329"), 8, "Undead: six bosses and two rares")
+    equal(rowFor(ns, "dg:329:Baroness Anastari").slot, 1)
+    check(rowFor(ns, "dg:329:Baron Rivendare") and rowFor(ns, "dg:329:Magistrate Barthilas") and rowFor(ns, "dg:329:Stonespine") and rowFor(ns, "dg:329:Black Guard Swordsmith"))
+    equal(rowFor(ns, "dg:329:Balnazzar"), nil)
+    equal(rowFor(ns, "dg:329:Postmaster Malown"), nil, "the postmaster answers on the Live side")
+    equal(ns.Panel:Describe().side, "Undead")
+    for _, room in ipairs({ "Alonsus Chapel", "The Gauntlet", "Slaughter Square", "The Slaughter House" }) do
+        Mock.setSubZone(room)
+        equal(rowsOf(ns, "329"), 8, room .. ": Undead still")
+    end
+    -- a boss going down decides as well, the latest sign wins
+    Mock.fire("ENCOUNTER_END", 1, "Balnazzar", 1, 5, 1)
+    equal(rowsOf(ns, "329"), 9, "Balnazzar is down: Live")
+    equal(rowFor(ns, "dg:329:Balnazzar").done, true, "and crossed off")
+    Mock.fire("ENCOUNTER_END", 1, "Baron Rivendare", 1, 5, 1)
+    equal(rowsOf(ns, "329"), 8, "the Baron is down: Undead")
+    local turns = {}
+    for _, entry in ipairs(ns.sessionLog) do
+        if entry.k == "dungeon_wing" then
+            turns[#turns + 1] = entry.d.wing .. " by " .. entry.d.how .. " " .. entry.d.what
+        end
+    end
+    equal(table.concat(turns, "; "), "live by room King's Square; undead by room Elders' Square; live by kill Balnazzar; undead by kill Baron Rivendare")
+    SlashCmdList.AKFOREVERTARGETER("dungeon list")
+    check(printed("Undead only"), "'/akt dungeon list' says which side")
+    -- a fresh visit through the service entrance: the room is named at the first step
+    Mock.enterInstance(nil)
+    state.subzone = "Elders' Square"
+    Mock.enterInstance(329, "Stratholme", "party")
+    equal(rowsOf(ns, "329"), 8, "Undead from the first step")
+    equal(rowFor(ns, "dg:329:Baron Rivendare").done, false, "and alive again")
+    Mock.setSubZone("")
+    Mock.enterInstance(nil)
+end)
+
+scenario("the lists of a dungeon with two ways through hold together: a side's every name is a boss or rare of that dungeon spelled the same way, no name and no room belongs to two sides", function()
+    local seen = 0
+    for key, data in pairs(start().Dungeons.INSTANCES) do
+        if data.wings then
+            seen = seen + 1
+            local listed, nameOf, roomOf = {}, {}, {}
+            for _, name in ipairs(data.bosses) do listed[name] = true end
+            for _, name in ipairs(data.rares) do listed[name] = true end
+            for _, wing in ipairs(data.wings) do
+                for _, name in ipairs(wing.names) do
+                    check(listed[name], tostring(key) .. ", " .. wing.name .. ": '" .. name .. "' is on the dungeon's list")
+                    equal(nameOf[name], nil, "'" .. name .. "' on one side only")
+                    nameOf[name] = wing.key
+                end
+                for _, room in ipairs(wing.rooms) do
+                    equal(roomOf[room], nil, "'" .. room .. "' on one side only")
+                    roomOf[room] = wing.key
+                end
+            end
+        end
+    end
+    equal(seen, 2, "Blackrock Spire and Stratholme")
+end)
+
 scenario("a rare met in a fight is learned when the fight is over: in combat the client will not name a unit, afterwards your target and the group's targets are looked at again; the report counts what could not be read", function()
     local ns, state = start()
     state.watched = {}

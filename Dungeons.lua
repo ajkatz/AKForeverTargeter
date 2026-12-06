@@ -28,7 +28,8 @@
 -- turns on, like the torch bearers of the Lyceum. It sits on top of the dungeon's rows, may name the marker
 -- that is its own (nobody else gets that one in there), and is never crossed off - there are many of them.
 --
--- AN INSTANCE WITH TWO WAYS THROUGH (`wings` in the list: Blackrock Spire's Lower and Upper) shows the side
+-- AN INSTANCE WITH TWO WAYS THROUGH (`wings` in the list: Blackrock Spire's Lower and Upper, Stratholme's
+-- Live and Undead) shows the side
 -- you took and nothing of the other: its bosses and its rares. Which side is read from where you walk - the
 -- client names the room you are in, in there too - and from a boss of one side going down; the latest of the
 -- two decides. At the entrance, and in a room both sides share, nothing changes: every row until you chose.
@@ -121,7 +122,24 @@ local INSTANCES = {
     [329] = { name = "Stratholme",
         bosses = { "The Unforgiven", "Timmy the Cruel", "Malor the Zealous", "Cannon Master Willey", "Archivist Galford", "Balnazzar", "Baroness Anastari", "Nerub'enkan",
             "Maleki the Pallid", "Magistrate Barthilas", "Ramstein the Gorger", "Baron Rivendare" },
-        rares = { "Skul", "Stonespine", "Hearthsinger Forresten", "Postmaster Malown", "Black Guard Swordsmith" } },
+        rares = { "Skul", "Stonespine", "Hearthsinger Forresten", "Postmaster Malown", "Black Guard Swordsmith" },
+        -- Live or Undead (the user, 2026-12-05: "a similar change to stratholme as we did for lbrs/ubrs where
+        -- it filters to the side your'e currently on"). One instance behind two doors: the main gate opens
+        -- on King's Square, the service entrance on Elders' Square, so the first room the game names is a
+        -- side already. The rooms are the client's own names (its building-area table, build 71309) - that
+        -- it says them in here as it does in the Spire is not yet seen. Left out on purpose: Festival Lane,
+        -- which joins the two sides, and "Stratholme" itself. The postmaster is Live's: three of the six
+        -- postboxes stand there, and a group that goes for him from the other side walks into its rooms.
+        wings = {
+            { key = "live", name = "Live",
+                rooms = { "King's Square", "Market Row", "Crusaders' Square", "The Scarlet Bastion", "The Hall of Lights", "The Hoard", "The Crimson Throne" },
+                names = { "The Unforgiven", "Timmy the Cruel", "Malor the Zealous", "Cannon Master Willey", "Archivist Galford", "Balnazzar",
+                    "Skul", "Hearthsinger Forresten", "Postmaster Malown" } },
+            { key = "undead", name = "Undead",
+                rooms = { "Elders' Square", "Alonsus Chapel", "The Gauntlet", "Slaughter Square", "The Slaughter House" },
+                names = { "Baroness Anastari", "Nerub'enkan", "Maleki the Pallid", "Magistrate Barthilas", "Ramstein the Gorger", "Baron Rivendare",
+                    "Stonespine", "Black Guard Swordsmith" } },
+        } },
     -- raids
     [249] = { name = "Onyxia's Lair", bosses = { "Onyxia" }, rares = {} },
     [409] = { name = "Molten Core",

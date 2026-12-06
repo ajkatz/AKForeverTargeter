@@ -91,6 +91,12 @@ or a boss of one side dies, the panel keeps that side's bosses and rares and dro
 header says "Lower" or "Upper". The latest sign decides, so walking into the other side turns the list
 over; rooms both sides walk decide nothing. A fresh visit starts with every row again.
 
+**Stratholme, Live or Undead**, works the same way. The main gate opens on King's Square and the service
+entrance on Elders' Square, so the first room the game names settles it: Live is six bosses (The Unforgiven
+to Balnazzar) with Skul, Hearthsinger Forresten and Postmaster Malown; Undead is six bosses (the three
+ziggurats to Baron Rivendare) with Stonespine and the Black Guard Swordsmith. Festival Lane joins the two
+and decides nothing; a full run turns the list over at the gate between them.
+
 **A mob the run turns on** has a row of its own on top of the dungeon's, with a marker that is its alone in
 there: the **Shadowforge Flame Keeper** of Blackrock Depths, the torch bearer of the Lyceum, is always the
 circle. There are many of them, so the row passes over a corpse and is never crossed off.
