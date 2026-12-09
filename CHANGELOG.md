@@ -1,5 +1,14 @@
 # AKForeverTargeter
 
+## 0.3.5
+
+- **The Shaper's Terrace has its rows.** The game calls the dungeon "The Shaper's Terrace"; the list had
+  it as "Shaper's Terrace", so the panel showed nothing in there. It is now found by the game's own name
+  and number. Its bosses stand in the order you meet them, with Izha'Rel and Tor'Rel added, and King Op is
+  listed as the rare it is.
+- **A "The" more or less no longer hides a dungeon.** A dungeon whose number is not on the list is found
+  by its name whatever the capitals, the spaces around it, or a leading "The".
+
 ## 0.3.4
 
 - **Stratholme: Live or Undead, the side you are on.** Like Blackrock Spire's Lower and Upper. Through the

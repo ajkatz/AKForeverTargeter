@@ -197,11 +197,15 @@ local INSTANCES = {
     ["Blackmaw Hold"] = { name = "Blackmaw Hold",
         bosses = { "Withermaw", "Impaan the Imprisoner", "Elder Shaman Bloodmane", "Bonesnout the Unbroken", "Varrox Bleakhoof", "Blackmaw Behemoth", "Unbound Spirit" },
         rares = { "Moontouched Wanderer", "Tunnelweb Matriarch", "Gortek the Apprentice", "Sabella No-Eyes", "Mopes" } },
-    -- Shaper's Terrace (58-60, Un'Goro Crater): one guide's list, in no known order (Cinder, Snowtalon and
-    -- Vitrix are named in the hotfixes of 2026-11-09); its "Ravasaur Hunters" is a pack, not a name
-    ["Shaper's Terrace"] = { name = "Shaper's Terrace",
-        bosses = { "Titanosaur", "Thunderhoof", "Venomridge", "Direhorn Matriarch", "Cinder", "King Op", "Snowtalon", "Bolt", "Vitrix", "Nanaya" },
-        rares = {} },
+    -- The Shaper's Terrace (58-60, Un'Goro Crater). The game says "The Shaper's Terrace", map 3001 (the
+    -- user's run of 2026-12-06: listed under the guides' "Shaper's Terrace" it showed no row at all). The
+    -- order is the Dungeon Journal addon's, and that run agrees as far as it went (Venomridge, then
+    -- Thunderhoof - both names as the game's own encounters give them). King Op is that journal's rare.
+    -- Izha'Rel and Tor'Rel are one fight of two: their spelling and the fight's name are not yet seen here.
+    [3001] = { name = "The Shaper's Terrace", aliases = { "Shaper's Terrace" },
+        bosses = { "Titanosaur", "Venomridge", "Thunderhoof", "Direhorn Matriarch", "Cinder", "Bolt", "Snowtalon", "Vitrix",
+            "Izha'Rel", "Tor'Rel", "Nanaya" },
+        rares = { "King Op" } },
 }
 Dungeons.INSTANCES = INSTANCES
 
@@ -216,6 +220,24 @@ local OUTSIDE = {
 Dungeons.OUTSIDE = OUTSIDE
 
 local BY_NAME = {} -- the instance's name is the fallback key, should this client number its maps differently
+local BY_LOOSE_NAME = {} -- and the same names as loose() leaves them
+
+-- A name with what guides and the game disagree about taken off: capitals, spaces at either end, a leading
+-- "The". (The game's "The Shaper's Terrace" is every guide's "Shaper's Terrace", and on the way in the
+-- client's zone text was "Shaper's Terrace " with a space behind.)
+local function loose(name)
+    local text = name:lower():gsub("^%s+", ""):gsub("%s+$", "")
+    return (text:gsub("^the%s+", ""))
+end
+
+-- the list's entry for an instance's name: as written, else loosely
+local function byName(name)
+    if type(name) ~= "string" or name == "" then
+        return nil
+    end
+    return BY_NAME[name] or BY_LOOSE_NAME[loose(name)]
+end
+
 for _, data in pairs(INSTANCES) do
     if data.wings then
         -- room -> side, mob -> side, side -> its name: asked on every step, so looked up, not searched
@@ -231,8 +253,10 @@ for _, data in pairs(INSTANCES) do
         end
     end
     BY_NAME[data.name] = data
+    BY_LOOSE_NAME[loose(data.name)] = data
     for _, alias in ipairs(data.aliases or {}) do
         BY_NAME[alias] = data -- a name it went by before launch, should the client still call it that
+        BY_LOOSE_NAME[loose(alias)] = data
     end
 end
 
@@ -366,7 +390,7 @@ function Dungeons:Current(facts)
     end
     if kind then
         local name, mapID = facts.name, facts.mapID
-        local data = (type(mapID) == "number" and INSTANCES[mapID]) or (type(name) == "string" and BY_NAME[name]) or nil
+        local data = (type(mapID) == "number" and INSTANCES[mapID]) or byName(name)
         local key = (type(mapID) == "number" and mapID ~= 0 and tostring(mapID)) or (type(name) == "string" and name ~= "" and name) or nil
         if key then
             return { key = key, name = (data and data.name) or name or ("instance " .. key), kind = kind, data = data, how = how }
@@ -374,8 +398,8 @@ function Dungeons:Current(facts)
     end
     -- neither would say so: a DUNGEON's map under your feet, by a name on the list, is one all the same
     -- (a listed name only - an unlisted map of that type could be anything)
-    if facts.mapType == DUNGEON_MAP and type(facts.mapName) == "string" and BY_NAME[facts.mapName] then
-        local data = BY_NAME[facts.mapName]
+    if facts.mapType == DUNGEON_MAP and byName(facts.mapName) then
+        local data = byName(facts.mapName)
         return { key = data.name, name = data.name, kind = "party", data = data, how = "the map" }
     end
     -- out in the world, in the cave in front of one
