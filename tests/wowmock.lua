@@ -876,7 +876,93 @@ function Mock.install(options)
         Mock.fire("ZONE_CHANGED")
         Mock.nextFrame()
     end
-    unitApi("UnitName", function(unit) local u = unitOf(unit) return u and u.name or nil end)
+    -- (a player of this game: { name = "Anna Smith", first = "Anna", surname = "Smith" } - the unit's name is
+    -- the first name, the surname comes in the second slot)
+    unitApi("UnitName", function(unit)
+        local u = unitOf(unit)
+        if not u then
+            return nil
+        end
+        return u.first or u.name, u.surname
+    end)
+    -- A battleground's scoreboard: state.scores = { { name, faction (0 Horde, 1 Alliance), classToken, className } ... }
+    -- as the server last sent them; state.scoreTab = 0 / 1: the scoreboard's faction tab hands over that side
+    -- only. Everything of a line but the name, the side and the class is secret while the match is on.
+    state.scores, state.scoreAsks, state.team = {}, 0, 0
+    local function scoreLines()
+        local lines = {}
+        for _, line in ipairs(state.scores) do
+            if state.scoreTab == nil or state.scoreTab == line.faction then
+                lines[#lines + 1] = line
+            end
+        end
+        return lines
+    end
+    global("GetNumBattlefieldScores", function()
+        if state.secretApis.scoreCount then
+            return Mock.SECRET
+        end
+        return #scoreLines()
+    end)
+    global("RequestBattlefieldScoreData", function() state.scoreAsks = state.scoreAsks + 1 end)
+    global("GetBattlefieldArenaFaction", function()
+        if state.secretApis.arenaFaction then
+            return Mock.SECRET
+        end
+        return state.team
+    end)
+    global("UnitGUID", function(unit)
+        if unit == "player" then
+            return "Player-1-0000ME"
+        end
+        return Mock.SECRET
+    end)
+    global("UnitFactionGroup", function() return state.team == 0 and "Horde" or "Alliance", state.team == 0 and "Horde" or "Alliance" end)
+    global("C_PvP", {
+        GetScoreInfo = function(index)
+            if state.secretApis.scoreInfo then
+                return Mock.SECRET
+            end
+            local line = scoreLines()[index]
+            if not line then
+                return nil
+            end
+            return { name = state.secretApis.scoreNames and Mock.SECRET or line.name, faction = line.faction,
+                classToken = line.classToken, className = line.className, guid = Mock.SECRET,
+                killingBlows = Mock.SECRET, honorableKills = Mock.SECRET, deaths = Mock.SECRET, damageDone = Mock.SECRET,
+                healingDone = Mock.SECRET, talentSpec = Mock.SECRET, roleAssigned = Mock.SECRET, stats = Mock.SECRET }
+        end,
+        -- your own line, whatever tab the scoreboard is on: line.you marks it
+        GetScoreInfoByPlayerGuid = function(guid)
+            if state.secretApis.scoreByGuid then
+                return nil
+            end
+            for _, line in ipairs(state.scores) do
+                if line.you and guid == "Player-1-0000ME" then
+                    return { name = line.name, faction = line.faction, classToken = line.classToken, className = line.className,
+                        killingBlows = Mock.SECRET, talentSpec = Mock.SECRET, roleAssigned = Mock.SECRET }
+                end
+            end
+            return nil
+        end,
+        GetTeamInfo = function(team)
+            local size = 0
+            for _, line in ipairs(state.scores) do
+                if line.faction == team then
+                    size = size + 1
+                end
+            end
+            return { name = "", size = size, rating = 0, ratingNew = 0, ratingMMR = 0 }
+        end,
+    })
+    -- the server's answer to an ask (or to anybody's): the lines, then the event, then the next frame
+    function Mock.scoreboard(lines)
+        if lines then
+            state.scores = lines
+        end
+        Mock.fire("UPDATE_BATTLEFIELD_SCORE")
+        Mock.nextFrame()
+    end
     unitApi("UnitIsPlayer", function(unit) local u = unitOf(unit) return u and u.isPlayer or false end)
     global("GetRaidTargetIndex", function(unit)
         if state.secretApis.GetRaidTargetIndex then

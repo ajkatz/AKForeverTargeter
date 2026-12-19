@@ -202,6 +202,7 @@ local OPTION_DEFAULTS = {
     flightmaster = false, -- add the local flight master to the panel (learned from opening the taxi map)
     dungeon = true,       -- in a dungeon or raid: rows for its bosses and rare spawns (Dungeons.lua)
     typein = true,        -- a type-in box at the bottom of the panel: a name, Enter, and it has a row
+    battleground = true,  -- in a battleground: the other team's players as rows, both teams' classes above them (Battleground.lua)
 }
 
 -- Realm names are squeezed ("Classic Beta PvE" -> "ClassicBetaPvE"): GetRealmName() gives the spaced

@@ -2325,6 +2325,472 @@ scenario("a type-in box at the bottom of the panel: a name, Enter, and it has a 
     equal(ns.Panel:Describe().typed[1], "Bruuz")
 end)
 
+------------------------------------------------------------------------
+-- A battleground: the other team as rows, the two teams by class
+------------------------------------------------------------------------
+local HORDE, ALLIANCE = 0, 1
+
+-- You are Horde (state.team = 0): three of yours, five of theirs.
+local function warsongScores()
+    return {
+        { name = "Purrdee", faction = HORDE, classToken = "SHAMAN", className = "Shaman", you = true },
+        { name = "Grok", faction = HORDE, classToken = "WARRIOR", className = "Warrior" },
+        { name = "Zug", faction = HORDE, classToken = "WARRIOR", className = "Warrior" },
+        { name = "Zed", faction = ALLIANCE, classToken = "WARRIOR", className = "Warrior" },
+        { name = "Cara", faction = ALLIANCE, classToken = "MAGE", className = "Mage" },
+        { name = "Anna", faction = ALLIANCE, classToken = "PRIEST", className = "Priest" },
+        { name = "Dru", faction = ALLIANCE, classToken = "DRUID", className = "Druid" },
+        { name = "Bob", faction = ALLIANCE, classToken = "PALADIN", className = "Paladin" },
+    }
+end
+
+local function enterWarsong()
+    Mock.enterInstance(489, "Warsong Gulch", "pvp")
+    Mock.nextFrame()
+end
+
+local function columnTexts(cells)
+    local texts = {}
+    for index, cell in ipairs(cells) do
+        texts[index] = cell.__text or ""
+    end
+    return table.concat(texts, " "):gsub("%s+$", "")
+end
+
+scenario("in a battleground the other team's players are the rows: those who can heal first, each name in its class colour, a click targets the player - and no quest takes a row", function()
+    local ns, state = start()
+    check(rowFor(ns, KOBOLDS .. ":1"), "out in the world: the quest's rows")
+    equal(state.scoreAsks, 0, "out of a battleground nobody asks for a scoreboard")
+    enterWarsong()
+    check(state.scoreAsks >= 1, "walking in asks the server for the scoreboard")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil, "in there no quest takes a row")
+    equal(ns.Panel.comp.hint.__text, "waiting for the scoreboard", "until the server has answered, the panel says so")
+    check(AKForeverTargeterPanel:IsShown(), "the panel is up")
+
+    Mock.scoreboard(warsongScores())
+    equal(ns.Panel.comp.hint.__text, "")
+    equal(rowCount(ns), 5, "five of theirs, five rows")
+    equal(rowFor(ns, "bg:Purrdee"), nil, "your own side has no rows"); equal(rowFor(ns, "bg:Grok"), nil)
+    local anna, bob, dru, zed, cara = rowFor(ns, "bg:Anna"), rowFor(ns, "bg:Bob"), rowFor(ns, "bg:Dru"), rowFor(ns, "bg:Zed"), rowFor(ns, "bg:Cara")
+    equal(anna.slot, 1, "the priest first"); equal(bob.slot, 2, "then the paladin"); equal(dru.slot, 3, "then the druid")
+    equal(zed.slot, 4, "then those who cannot heal: the warrior"); equal(cara.slot, 5, "and the mage")
+    equal(anna.kind, "enemy"); equal(anna.text, "Anna"); equal(anna.class, "PRIEST")
+    equal(anna.progress, "|cff40ff40+|r Priest", "a class that can heal has the mark before its name")
+    equal(zed.progress, "Warrior", "a class that cannot has none")
+    equal(anna.marker, nil, "no raid marker for a player")
+    check(anna.macro:find("/targetexact Anna", 1, true), "a secure /targetexact by the player's name")
+    check(not anna.macro:find("/tm", 1, true), "and no marking line")
+
+    -- the name in the class colour, the class's icon beside it
+    local annaFrame, zedFrame, bobFrame = frameFor("bg:Anna"), frameFor("bg:Zed"), frameFor("bg:Bob")
+    equal(bobFrame.name.__textColor[2], 0.55, "a paladin is pink")
+    local white, tan = annaFrame.name.__textColor, zedFrame.name.__textColor
+    equal(white[1], 1); equal(white[2], 1); equal(white[3], 1, "a priest is white")
+    equal(tan[1], 0.78); equal(tan[2], 0.61); equal(tan[3], 0.43, "a warrior is tan")
+    check(annaFrame.icon.__texture:find("Icons-Classes", 1, true), "the sheet of class icons")
+    equal(annaFrame.icon.__texCoord[1], 0.49609375, "the priest's corner of it"); equal(annaFrame.icon.__texCoord[3], 0.25)
+    equal(zedFrame.icon.__texCoord[1], 0, "the warrior's"); equal(zedFrame.icon.__texCoord[4], 0.25)
+
+    -- a click targets that player; nobody of that name around changes nothing
+    state.mobs = { { name = "Zed" }, { name = "Anna" } }
+    Mock.click(annaFrame)
+    equal(state.target.name, "Anna")
+    Mock.click(frameFor("bg:Bob"))
+    equal(state.target.name, "Anna", "Bob is not around: the target stays")
+
+    -- the any key: those who can heal first, the dead passed over
+    local any = ns.Panel:Describe().any.macro
+    check(any:find("/targetexact [noexists] Anna", 1, true) < any:find("/targetexact [noexists] Zed", 1, true), "in the panel's order")
+    state.mobs = { { name = "Anna", dead = true }, { name = "Zed" } }
+    state.target = nil
+    Mock.click(AKForeverTargeterAnyButton)
+    equal(state.target.name, "Zed", "the priest is dead: the key lands on the first of them alive")
+
+    -- the report
+    SlashCmdList.AKFOREVERTARGETER("diag")
+    local report = AKForeverTargeterDB.diag.battleground
+    equal(report.current.name, "Warsong Gulch"); equal(report.current.key, "489")
+    equal(report.you, "Horde"); equal(report.youHow, "your own line, by GUID")
+    equal(report.horde, 3); equal(report.alliance, 5); equal(report.lastRead.players, 8)
+
+    -- out again: the rows go, the quests are back, the rows' names are white again
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    equal(rowFor(ns, "bg:Anna"), nil, "back in the world: no player rows")
+    local vermin = frameFor(KOBOLDS .. ":1")
+    check(vermin, "the quest's rows are back")
+    local worker = frameFor(KOBOLDS .. ":2")
+    equal(worker, bobFrame, "the second quest row is the frame the paladin had")
+    equal(worker.name.__textColor[1], 1); equal(worker.name.__textColor[2], 1); equal(worker.name.__textColor[3], 1, "a row that held a paladin is white again")
+    equal(vermin.icon.__texCoord[2], 1, "and its icon is whole again"); equal(worker.icon.__texCoord[2], 1)
+    equal(ns.Panel.comp.you.__text, "", "the team lines are gone")
+end)
+
+scenario("the two teams by class: a column for every class either side has, in its colour, your count and theirs under it - and the note says how many against how many", function()
+    local ns, state = start()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    local comp = ns.Panel.comp
+    equal(columnTexts(comp.header), "Pr Pa Sh Dr Wa Ma", "the classes present, those who can heal first")
+    equal(comp.you.__text, "You"); equal(comp.them.__text, "Them")
+    equal(columnTexts(comp.mine), "- - 1 - 2 -", "yours: a shaman and two warriors")
+    equal(columnTexts(comp.theirs), "1 1 - 1 1 1", "theirs")
+    equal(ns.Panel.header.note.__text, "3 v 5", "you against them")
+    local shaman = comp.header[3].__textColor
+    equal(shaman[1], 0); equal(shaman[2], 0.44); equal(shaman[3], 0.87, "a column wears its class's colour")
+    equal(comp.mine[5].__textColor[1], 0.78, "and so does a count")
+    equal(comp.mine[1].__textColor[1], 0.45, "a dash is dim")
+    equal(ns.Panel:Describe().teams.shown, true); equal(ns.Panel:Describe().teams.sizes, "3 v 5")
+
+    -- the rows sit below the team lines, and the panel is that much taller
+    local first = frameFor("bg:Anna")
+    local _, _, _, _, y = first:GetPoint(1)
+    equal(y, -(22 + 42), "the first row starts under the three lines")
+    equal(AKForeverTargeterPanel:GetHeight(), 22 + 42 + 5 * 20 + 8 + 26)
+
+    -- a name you typed in before walking in keeps its row, on top - and moves down under the lines with the rest
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    SlashCmdList.AKFOREVERTARGETER("add Flag Carrier")
+    local typed = frameFor("custom:Flag Carrier")
+    local _, _, _, _, before = typed:GetPoint(1)
+    equal(before, -22, "out in the world: under the title")
+    enterWarsong()
+    Mock.scoreboard()
+    equal(frameFor("custom:Flag Carrier"), typed, "the same row")
+    local _, _, _, _, after = typed:GetPoint(1)
+    equal(after, -(22 + 42), "in the battleground: under the team lines")
+    equal(rowFor(ns, "bg:Anna").slot, 2, "the players below what you typed")
+    SlashCmdList.AKFOREVERTARGETER("remove Flag Carrier")
+
+    -- somebody joins your side: the lines follow
+    local scores = warsongScores()
+    scores[#scores + 1] = { name = "Moo", faction = HORDE, classToken = "DRUID", className = "Druid" }
+    Mock.scoreboard(scores)
+    equal(columnTexts(comp.mine), "- - 1 1 2 -"); equal(ns.Panel.header.note.__text, "4 v 5")
+
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    equal(columnTexts(comp.header), "", "out of the battleground the lines are empty")
+    equal(ns.Panel.header.note.__text, "")
+    local _, _, _, _, back = frameFor(KOBOLDS .. ":1"):GetPoint(1)
+    equal(back, -22, "and the rows are back under the title")
+end)
+
+scenario("in a fight the rows wait: a player who joins has a row after it, one who left goes dim - while the team lines follow at once", function()
+    local ns, state = start()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    Mock.setCombat(true)
+    local scores = warsongScores()
+    table.remove(scores, 4) -- Zed left
+    scores[#scores + 1] = { name = "Eve", faction = ALLIANCE, classToken = "PRIEST", className = "Priest" }
+    Mock.scoreboard(scores)
+    equal(rowFor(ns, "bg:Eve"), nil, "no new row in a fight: a row is protected")
+    local zed = frameFor("bg:Zed")
+    equal(zed.progress:GetText(), "gone", "the one who left says so")
+    equal(zed:GetAlpha(), 0.35, "and is dim")
+    equal(columnTexts(ns.Panel.comp.theirs), "2 1 - 1 - 1", "the lines know at once: two priests, no warrior")
+    equal(ns.Panel.header.note.__text, "3 v 5")
+    Mock.setCombat(false)
+    check(rowFor(ns, "bg:Eve"), "after the fight she has her row")
+    equal(rowFor(ns, "bg:Zed"), nil, "and his is gone")
+    equal(rowFor(ns, "bg:Anna").slot, 1); equal(rowFor(ns, "bg:Eve").slot, 2, "priests by name")
+end)
+
+scenario("the scoreboard is asked for on the moments of a match, never twice within five seconds, and never out of a battleground", function()
+    local ns, state = start()
+    Mock.fire("PLAYER_TARGET_CHANGED")
+    Mock.setCombat(true); Mock.setCombat(false)
+    equal(state.scoreAsks, 0, "out in the world: never")
+    enterWarsong()
+    equal(state.scoreAsks, 1, "on the way in")
+    Mock.fire("PLAYER_TARGET_CHANGED"); Mock.fire("GROUP_ROSTER_UPDATE"); Mock.fire("BATTLEGROUND_POINTS_UPDATE")
+    equal(state.scoreAsks, 1, "not again within five seconds, whatever happens")
+    Mock.now = Mock.now + 6
+    Mock.fire("PLAYER_TARGET_CHANGED")
+    equal(state.scoreAsks, 2, "a new target, six seconds on: asked")
+    Mock.now = Mock.now + 6
+    Mock.setCombat(true)
+    equal(state.scoreAsks, 3, "a fight begins")
+    Mock.now = Mock.now + 6
+    Mock.setCombat(false)
+    equal(state.scoreAsks, 4, "and ends")
+    equal(ns.Battleground:Describe().work.asks, 4)
+    check(ns.Battleground:Describe().work.held >= 2, "the asks held back are counted")
+end)
+
+scenario("in a battleground only the PvP quests keep their rows: a quest of the world outside and a turn-in for somebody in town have none - in Alterac Valley too, and whichever quest you picked", function()
+    local DREK, ARMOR = 900, 901
+    local ns, state = start({}, function(s)
+        s.quests[DREK] = { title = "The Battle for Alterac", tag = { tagID = 41, tagName = "PvP" }, objectives = {
+            { text = "Vanndar Stormpike slain: 0/1", type = "monster", fulfilled = 0, required = 1 },
+        } }
+        s.quests[ARMOR] = { title = "Enemy Booty", tag = { tagID = 41, tagName = "PvP" }, objectives = {
+            { text = "Armor Scraps: 20/20", type = "item", finished = true, fulfilled = 20, required = 20 },
+        }, complete = true, completionText = "Bring them to Smith Regzar." }
+        s.watched = { KOBOLDS, TURNIN, DREK, ARMOR }
+    end)
+    check(rowFor(ns, KOBOLDS .. ":1") and rowFor(ns, TURNIN .. ":turnin") and rowFor(ns, DREK .. ":1") and rowFor(ns, ARMOR .. ":turnin"),
+        "out in the world every one of them has its row")
+
+    Mock.enterInstance(30, "Alterac Valley", "pvp")
+    Mock.nextFrame()
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil, "a kill quest of the world outside: no row in there")
+    equal(rowFor(ns, KOBOLDS .. ":2"), nil)
+    equal(rowFor(ns, TURNIN .. ":turnin"), nil, "a turn-in for somebody in town: no row in there")
+    check(rowFor(ns, DREK .. ":1"), "the PvP quest's mob keeps its row")
+    equal(rowFor(ns, DREK .. ":1").text, "Vanndar Stormpike")
+    check(rowFor(ns, ARMOR .. ":turnin"), "and so does a PvP quest's turn-in: its NPC stands in there")
+    equal(rowCount(ns), 2)
+    equal(ns.Panel.header.note.__text, "", "nothing is counted as elsewhere: it is left out on purpose")
+    equal(ns.Panel.zoneNote, "in Alterac Valley: PvP quests only")
+    Mock.superTrack(KOBOLDS)
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil, "the quest you picked in the tracker makes no difference in there")
+    Mock.superTrack(nil)
+
+    -- the report says why
+    SlashCmdList.AKFOREVERTARGETER("diag")
+    local decisions = AKForeverTargeterDB.diag.panel.decisions
+    equal(decisions[1].here, false); equal(decisions[1].why, "not a PvP quest: no tag")
+    equal(decisions[3].here, true); equal(decisions[3].why, "a PvP quest: PvP")
+    equal(AKForeverTargeterDB.diag.quests[3].pvpQuest[1], true)
+    equal(AKForeverTargeterDB.diag.battleground.place, "Alterac Valley")
+
+    -- a client that keeps the tag to itself: no quest is taken for a PvP quest
+    state.secretApis.questTag = true
+    Mock.questLogChanged()
+    equal(rowCount(ns), 0)
+    state.secretApis.questTag = nil
+    Mock.questLogChanged()
+    equal(rowCount(ns), 2)
+
+    -- a battleground with player rows: the PvP quests below the other team
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    equal(rowCount(ns), 7, "five players and the two PvP rows")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil); equal(rowFor(ns, TURNIN .. ":turnin"), nil)
+    check(rowFor(ns, DREK .. ":1").slot > rowFor(ns, "bg:Cara").slot, "the quest rows below the players")
+    equal(ns.Panel.header.note.__text, "3 v 5", "the note is the teams' sizes and nothing else")
+
+    -- '/akt zone off' shows every quest in there; '/akt bg off' makes a battleground a place like any other
+    SlashCmdList.AKFOREVERTARGETER("zone off")
+    check(rowFor(ns, KOBOLDS .. ":1") and rowFor(ns, TURNIN .. ":turnin"), "/akt zone off: all of them")
+    SlashCmdList.AKFOREVERTARGETER("zone on")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil)
+    SlashCmdList.AKFOREVERTARGETER("bg off")
+    check(rowFor(ns, KOBOLDS .. ":1") and rowFor(ns, TURNIN .. ":turnin"), "/akt bg off: the panel is what it is everywhere else")
+    equal(rowFor(ns, "bg:Anna"), nil)
+    SlashCmdList.AKFOREVERTARGETER("bg on")
+
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    check(rowFor(ns, KOBOLDS .. ":1") and rowFor(ns, TURNIN .. ":turnin") and rowFor(ns, DREK .. ":1"), "back in the world: every row is back")
+end)
+
+scenario("Alterac Valley has no player rows and no team lines, and '/akt bg off' leaves every battleground alone", function()
+    local ns, state = start()
+    Mock.enterInstance(30, "Alterac Valley", "pvp")
+    Mock.nextFrame()
+    Mock.scoreboard(warsongScores())
+    equal(rowFor(ns, "bg:Anna"), nil, "forty a side: no rows")
+    equal(state.scoreAsks, 0, "and no scoreboard asked for")
+    equal(ns.Panel.comp.you.__text, "", "no team lines")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil, "but it is a battleground: a quest of the world outside has no row")
+    equal(ns.Battleground:Describe().leftAlone, "Alterac Valley")
+    Mock.enterInstance(30, "Alteractal", "pvp") -- under another name, by its number
+    Mock.nextFrame()
+    Mock.scoreboard()
+    equal(rowFor(ns, "bg:Anna"), nil, "Alterac Valley by its number alone")
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    state.secretApis.GetInstanceInfo = true -- a client that names nothing in there: still a battleground
+    Mock.enterInstance(30, "Alterac Valley", "pvp")
+    Mock.nextFrame()
+    Mock.scoreboard()
+    check(rowFor(ns, "bg:Anna"), "a battleground the client will not name gets its rows")
+    state.secretApis.GetInstanceInfo = nil
+
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    SlashCmdList.AKFOREVERTARGETER("bg off")
+    check(printed("battleground rows are off"), "the command answers")
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    equal(rowFor(ns, "bg:Anna"), nil, "/akt bg off: Warsong changes nothing either")
+    check(rowFor(ns, KOBOLDS .. ":1"))
+    SlashCmdList.AKFOREVERTARGETER("bg on")
+    Mock.scoreboard()
+    check(rowFor(ns, "bg:Anna"), "/akt bg on, in there: the rows come with the next scoreboard")
+    equal(rowFor(ns, KOBOLDS .. ":1"), nil)
+
+    -- '/akt zone off' shows the quests in there too, below the players
+    SlashCmdList.AKFOREVERTARGETER("zone off")
+    check(rowFor(ns, KOBOLDS .. ":1").slot > rowFor(ns, "bg:Cara").slot, "the quests below the other team")
+end)
+
+scenario("a scoreboard that says less: one side's tab picked, a client keeping lines or names to itself, no word on your side - nothing breaks, and what was known stays", function()
+    local ns, state = start()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    equal(rowCount(ns), 5)
+
+    -- the scoreboard's Horde tab: the client hands over your side only
+    state.scoreTab = HORDE
+    local scores = warsongScores()
+    scores[#scores + 1] = { name = "Moo", faction = HORDE, classToken = "DRUID", className = "Druid" }
+    Mock.scoreboard(scores)
+    equal(rowCount(ns), 5, "the other team keeps the players it was last seen with")
+    equal(ns.Panel.header.note.__text, "4 v 5", "while your side is counted afresh")
+    state.scoreTab = nil
+
+    -- the whole line secret, then the names secret: nothing is touched, nothing changes
+    state.secretApis.scoreInfo = true
+    Mock.scoreboard()
+    equal(rowCount(ns), 5)
+    state.secretApis.scoreInfo = nil
+    state.secretApis.scoreNames = true
+    Mock.scoreboard()
+    equal(rowCount(ns), 5)
+    equal(ns.Battleground:Describe().lastRead.unreadable, 9, "the report counts the lines it could not read")
+    Mock.enterInstance(nil); Mock.nextFrame(); enterWarsong()
+    Mock.scoreboard()
+    equal(rowCount(ns), 0, "a match of which no name was ever readable has no rows")
+    equal(ns.Panel.comp.hint.__text, "the game keeps the teams to itself", "and the panel says why")
+    state.secretApis.scoreNames = nil
+    Mock.scoreboard()
+    equal(rowCount(ns), 5, "readable again: the rows come")
+    equal(ns.Panel.comp.hint.__text, "")
+    state.secretApis.scoreNames = true
+    state.secretApis.scoreNames = nil
+    state.secretApis.scoreCount = true
+    Mock.scoreboard()
+    equal(rowCount(ns), 5)
+    state.secretApis.scoreCount = nil
+
+    -- a scoreboard without your own line: what the client says of your side decides - the match's side
+    -- first, your faction when the client keeps that to itself
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    local withoutYou = warsongScores()
+    table.remove(withoutYou, 1)
+    state.team = ALLIANCE
+    enterWarsong()
+    Mock.scoreboard(withoutYou)
+    equal(ns.Battleground:Describe().youHow, "GetBattlefieldArenaFaction")
+    equal(rowCount(ns), 2, "you are Alliance now: the two Horde players are the rows")
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    state.secretApis.arenaFaction = true
+    enterWarsong()
+    Mock.scoreboard(withoutYou)
+    equal(ns.Battleground:Describe().youHow, "UnitFactionGroup")
+    equal(rowCount(ns), 2)
+    check(rowFor(ns, "bg:Grok") and rowFor(ns, "bg:Zug"))
+end)
+
+scenario("your side is the side your own line is on, whatever the client says of your faction: your own team never gets rows", function()
+    -- Seen in Arathi Basin, 2026-12-18: the client said team 0 while the player's line stood with team 1,
+    -- and the panel listed his own team as the targets.
+    local function mixed()
+        local scores = warsongScores()
+        scores[1].faction = ALLIANCE -- your own line: with Zed, Cara, Anna, Dru and Bob
+        scores[4].faction = HORDE    -- Zed fights beside Grok and Zug
+        return scores
+    end
+    local ns, state = start()
+    state.team = HORDE -- what GetBattlefieldArenaFaction says
+    enterWarsong()
+    Mock.scoreboard(mixed())
+    equal(ns.Battleground:Describe().you, "Alliance", "the side of your own line")
+    equal(ns.Battleground:Describe().youHow, "your own line, by GUID")
+    equal(rowCount(ns), 3, "the three on the other side are the rows")
+    check(rowFor(ns, "bg:Grok") and rowFor(ns, "bg:Zug") and rowFor(ns, "bg:Zed"))
+    equal(rowFor(ns, "bg:Anna"), nil, "nobody of your own side"); equal(rowFor(ns, "bg:Purrdee"), nil)
+    equal(columnTexts(ns.Panel.comp.header), "Pr Pa Sh Dr Wa Ma")
+    equal(columnTexts(ns.Panel.comp.mine), "1 1 1 1 - 1", "'You' is your side: five, with you")
+    equal(columnTexts(ns.Panel.comp.theirs), "- - - - 3 -", "'Them' is the three warriors")
+    equal(ns.Panel.header.note.__text, "5 v 3")
+
+    -- a client without the lookup by GUID: your name among the lines says the same - a Forever name, the
+    -- surname in the second slot
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    local named, namedState = start({ surname = "Bubson", build70170 = true })
+    namedState.team = HORDE
+    namedState.secretApis.scoreByGuid = true
+    enterWarsong()
+    local scores = mixed()
+    scores[1].name = "Purrdee Bubson"
+    Mock.scoreboard(scores)
+    equal(named.Battleground:Describe().youHow, "your own line, by name")
+    equal(rowCount(named), 3); check(rowFor(named, "bg:Grok")); equal(rowFor(named, "bg:Anna"), nil)
+
+    -- a click that lands is logged as one: the target's name comes as first name and surname apart
+    scores[2].name = "Grok Smash"
+    Mock.scoreboard(scores)
+    namedState.mobs = { { name = "Grok Smash", first = "Grok", surname = "Smash" } }
+    Mock.click(frameFor("bg:Grok Smash"))
+    equal(namedState.target.name, "Grok Smash")
+    local last = named.sessionLog[#named.sessionLog]
+    equal(last.k, "click"); equal(last.d.found, true, "found, by first name and surname together")
+    equal(last.d.target, "Grok Smash")
+
+    -- the Alliance tab picked on the scoreboard: your line is not among those handed over, and nothing
+    -- weaker overrules what your line said
+    namedState.scoreTab = HORDE
+    Mock.scoreboard()
+    equal(named.Battleground:Describe().you, "Alliance", "your side stays what your line said")
+    equal(rowCount(named), 3)
+end)
+
+
+scenario("a right-click hides a player for this match - nothing about another player is saved - and a new match starts with everybody", function()
+    local ns, state = start()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    Mock.rightClick(frameFor("bg:Cara"))
+    equal(rowFor(ns, "bg:Cara"), nil, "hidden")
+    equal(rowCount(ns), 4)
+    equal(ns.Panel.header.note.__text, "3 v 5, 1 hidden", "counted beside the sizes")
+    equal(next(AKForeverTargeterDB.hidden or {}), nil, "not in the settings file")
+    Mock.rightClick(frameFor("bg:Zed"), true)
+    equal(rowFor(ns, "bg:Zed"), nil, "Shift makes no difference for a player: hidden")
+    equal(next(AKForeverTargeterDB.deprio or {}), nil)
+    SlashCmdList.AKFOREVERTARGETER("unhide 1")
+    check(rowFor(ns, "bg:Cara") or rowFor(ns, "bg:Zed"), "'/akt unhide 1' brings one back")
+    Mock.runScript(AKForeverTargeterPanel, "OnMouseUp", "RightButton")
+    equal(rowCount(ns), 5, "a right-click on the panel brings them all back")
+
+    Mock.rightClick(frameFor("bg:Cara"))
+    equal(rowCount(ns), 4)
+    Mock.enterInstance(nil)
+    Mock.nextFrame()
+    enterWarsong()
+    Mock.scoreboard(warsongScores())
+    equal(rowCount(ns), 5, "the next match starts with everybody")
+end)
+
+scenario("more players than the panel holds: twenty rows, those who can heal kept, and the note says how many more", function()
+    local ns, state = start()
+    enterWarsong()
+    local scores = { { name = "Purrdee", faction = HORDE, classToken = "SHAMAN", className = "Shaman" } }
+    for index = 1, 22 do
+        scores[#scores + 1] = { name = string.format("Mage%02d", index), faction = ALLIANCE, classToken = "MAGE", className = "Mage" }
+    end
+    for index = 1, 3 do
+        scores[#scores + 1] = { name = "Priest" .. index, faction = ALLIANCE, classToken = "PRIEST", className = "Priest" }
+    end
+    Mock.scoreboard(scores)
+    equal(rowCount(ns), 20, "twenty rows")
+    equal(rowFor(ns, "bg:Priest3").slot, 3, "the priests are on top, so they stay")
+    equal(rowFor(ns, "bg:Mage22"), nil, "the last mages wait")
+    equal(ns.Panel.header.note.__text, "1 v 25, +5 more")
+    check(#ns.Panel:Describe().any.macro <= 1000, "the any key's macro stays within the limit")
+end)
+
 scenario("diagnostics and logout run; the report is SavedVariables-safe and holds no frame", function()
     local ns, state = start({}, function(s) s.watched = { KOBOLDS, DUST, TURNIN } end)
     state.units.mouseover = { name = "Kobold Miner", tooltip = { { QUEST_TITLE, "Gold Dust Exchange" }, { QUEST_OBJECTIVE, "Gold Dust: 2/10" } } }

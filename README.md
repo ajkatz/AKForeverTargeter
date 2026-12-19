@@ -60,7 +60,40 @@ smooth.*
 - Tracked quests only: what is in your quest tracker is what gets rows. Drag the panel by its title.
 
 `/akt` lists the commands: `on`, `off`, `mark on|off`, `menu`, `zone on|off`, `flightmaster on|off` (a row for the
-zone's flight master, learned when you open the taxi map; off by default), `hidden`, `unhide`, `reset`, `status`, `forget`, `diag`.
+zone's flight master, learned when you open the taxi map; off by default), `bg on|off` (the
+other team's rows in a battleground), `hidden`, `unhide`, `reset`, `status`, `forget`, `diag`.
+
+## In a battleground: the other team, and both teams by class (0.4.0)
+
+Walk into a battleground and the panel is about the match. Every player of the **other team** has a row: the
+name in the class's colour, the class's icon beside it, a click targets that player (`/targetexact`, by
+Blizzard's secure code, in a fight too). The classes that can heal - priest, paladin, shaman, druid - come
+first and carry a green "+" before the class; the rest follow by class, then by name. That is the class, not
+the spec: while a match is on the game keeps every player's spec and role to itself. The key for "any of
+them" walks the same order and passes over the dead.
+
+Above the rows stand **the two teams by class**: a column for each class either side has, in its colour, with
+your count and theirs underneath; the note beside the title says how many against how many ("10 v 9").
+
+- Of your quests only the **PvP quests** keep their rows in there - what the game tags as PvP - below the
+  players. A quest of the world outside, or a turn-in for somebody in town, has none (`/akt zone off` shows
+  them all); what you typed in stays on top. That goes for Alterac Valley too.
+- A right-click hides a player for this match; a right-click on the panel brings them back. Nothing about
+  another player is written to the settings file.
+- Rows are secure buttons: a player who joins during a fight has a row when it is over, one who left goes dim
+  ("gone"). The team lines are plain text and follow at once. Twenty rows at the most.
+- **No player rows or team lines in Alterac Valley** (forty a side). `/akt bg off` leaves every battleground
+  alone; `/akt bg` says what is known.
+
+Where it comes from: the game's scoreboard (`C_PvP.GetScoreInfo`). Of a score line only the name, the side
+and the class are read - the fields the client's own documentation marks as never secret; kills, damage, spec
+and role are secret during a match and are not looked at. The scoreboard is asked for
+(`RequestBattlefieldScoreData`) on the moments of a match - walking in, a fight starting or ending, a death, a
+new target, a node changing hands - and never more than once in five seconds; no timer. Which side is yours is read off your own
+line on the scoreboard (by your GUID, else by your name) - not off what the client says your faction is,
+which in a match can be the other team's number. The scoreboard's
+"Alliance" / "Horde" tabs are not touched: with one picked the game hands over that side only, and the other
+side keeps the players it was last seen with.
 
 ## In a dungeon: the bosses and the rare spawns (0.2.0)
 

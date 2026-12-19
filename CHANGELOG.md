@@ -1,5 +1,27 @@
 # AKForeverTargeter
 
+## 0.4.0
+
+- **In a battleground: the other team on the panel.** Walk into Warsong Gulch or Arathi Basin and every
+  player of the other team has a row - a click targets that player. The name wears its class's colour, the
+  class's icon stands beside it, and the classes that can heal (priest, paladin, shaman, druid) come first,
+  with a green "+" before the class. That is told by the class alone: the game keeps everybody's spec to
+  itself while the match is on. The key for "any of them" tries the players in that order and passes over
+  the dead, so it lands on the first healer-class player who is around and alive.
+- **Your team against theirs, by class.** Three small lines above the rows: a column for every class
+  either side has, in its colour, with your count and theirs underneath, and "10 v 9" beside the title.
+- **In there the panel is about the match.** Of your quests only the PvP quests - what the game tags as
+  PvP - keep their rows, below the players; a quest of the world outside or a turn-in for somebody in town
+  has none, in Alterac Valley too (`/akt zone off` shows them all). A name you typed in stays on top. A right-click hides a player for this match only - nothing
+  about another player is saved. Twenty rows at the most.
+- **During a fight** a row cannot be made or removed (they are secure buttons): a player who joins has a
+  row when the fight is over, one who left goes dim and says "gone". The team lines follow at once.
+- **No player rows or team lines in Alterac Valley**: forty rows are no list. `/akt bg off` leaves every battleground alone.
+- The names come from the game's scoreboard, asked for on the moments of a match (a fight starting or
+  over, a death, a new target, a node changing hands) and never more than once in five seconds. With the
+  scoreboard's Alliance or Horde tab picked the game hands over that side only; the other side then keeps
+  the players it was last seen with - the "All" tab shows everybody again.
+
 ## 0.3.5
 
 - **The Shaper's Terrace has its rows.** The game calls the dungeon "The Shaper's Terrace"; the list had

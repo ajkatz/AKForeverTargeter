@@ -181,8 +181,9 @@ end
 -- QuestLogDocumentation: Raid 62, Dungeon 81, Heroic 85, Raid10 88, Raid25 89). It is what decides inside
 -- an instance, where this client will not say which map you are on. No tag, no answer, a secret: no.
 local DUNGEON_TAGS = { [62] = true, [81] = true, [85] = true, [88] = true, [89] = true }
+local PVP_TAGS = { [41] = true } -- Enum.QuestTag.PvP
 
-function Quests:IsDungeonQuest(questID)
+local function tagged(questID, tags)
     if type(C_QuestLog) ~= "table" then
         return false, "this client has no quest tags"
     end
@@ -195,10 +196,20 @@ function Quests:IsDungeonQuest(questID)
     if ns.IsSecret(id) or ns.IsSecret(name) then
         return false, "the client would not say"
     end
-    if DUNGEON_TAGS[id] then
+    if tags[id] then
         return true, tostring(name)
     end
     return false, tostring(name)
+end
+
+function Quests:IsDungeonQuest(questID)
+    return tagged(questID, DUNGEON_TAGS)
+end
+
+-- Is this a PvP quest? The same tag decides in a battleground: there the panel is about the match, and a
+-- quest from the world outside - a turn-in for somebody in town above all - has no business on it.
+function Quests:IsPvPQuest(questID)
+    return tagged(questID, PVP_TAGS)
 end
 
 -- The quest you picked in the tracker (the client calls it super-tracked): the one you are on.

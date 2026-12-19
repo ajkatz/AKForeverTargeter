@@ -29,6 +29,9 @@ Blizzard's own secure code targets it - and, with marking on, puts that raid mar
   Guide, so the addon carries the list (every Classic dungeon and raid, and Forever's own: Excavation Site: Wetlands,
   Ruins of Lordaeron, Hall of Thanes, City of Dalaran), and what your group meets corrects and extends it. A boss that
   dies is crossed off, so the panel doubles as "what is left". Inside, only the dungeon's own quests get rows.
+- **In a battleground: the other team.** Every player of the other team has a row - a click targets that
+  player - with the name in the class's colour and the classes that can heal first. Above the rows: your team
+  against theirs, class by class. Not in Alterac Valley.
 - **A type-in box** at the bottom of the panel: a name, Enter, and it has a row on top - the beginning of a name will
   do, so `Defias` finds the nearest Defias of any kind. `/akt add <name>` does the same.
 - **One key for any of them** (Key Bindings > AddOns > AKForeverTargeter): targets the first name on the panel that is

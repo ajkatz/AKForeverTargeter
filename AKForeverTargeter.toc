@@ -14,6 +14,7 @@ Core.lua
 Quests.lua
 Learn.lua
 Dungeons.lua
+Battleground.lua
 Panel.lua
 MarkerMenu.lua
 Diagnostics.lua

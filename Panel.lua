@@ -52,6 +52,22 @@ local MARK_FIRST = { "custom", "mob", "special", "boss", "rare" } -- who picks a
 local DUNGEON_KINDS = { special = true, boss = true, rare = true } -- the dungeon's own rows
 local ANY_BUTTON = "AKForeverTargeterAnyButton" -- the key binding clicks it: "CLICK AKForeverTargeterAnyButton:LeftButton"
 
+-- In a battleground: the two teams by class, three small lines between the title and the rows - the
+-- classes either side has, one column each in its own colour, your count and theirs underneath. (A team
+-- of fifteen has eight or nine classes: "2 War 1 Pri ..." in words does not fit the panel's width;
+-- nine columns do.)
+local COMP_LINE, COMP_H, COMP_LABEL, COMP_COLUMNS = 12, 42, 30, 9
+local COMP_COLUMN = math.floor((WIDTH - 2 * PAD - COMP_LABEL) / COMP_COLUMNS)
+local CAN_HEAL_MARK = "|cff40ff40+|r " -- before the class of a player whose class can heal
+-- the sheet of class icons Blizzard's own scoreboard uses, and where each class sits on it (the client's
+-- CLASS_ICON_TCOORDS says the same; ours is for a client without that table)
+local CLASS_ICONS = "Interface\\WorldStateFrame\\Icons-Classes"
+local CLASS_ICON_AT = {
+    WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.49609375, 0, 0.25 }, ROGUE = { 0.49609375, 0.7421875, 0, 0.25 },
+    DRUID = { 0.7421875, 0.98828125, 0, 0.25 }, HUNTER = { 0, 0.25, 0.25, 0.5 }, SHAMAN = { 0.25, 0.49609375, 0.25, 0.5 },
+    PRIEST = { 0.49609375, 0.7421875, 0.25, 0.5 }, WARLOCK = { 0.7421875, 0.98828125, 0.25, 0.5 }, PALADIN = { 0, 0.25, 0.5, 0.75 },
+}
+
 -- the Key Bindings screen reads this
 _G["BINDING_NAME_CLICK " .. ANY_BUTTON .. ":LeftButton"] = "Target any of them (the first around)"
 
@@ -68,6 +84,10 @@ local hiddenCount = 0
 local elsewhereCount = 0 -- rows left out because that quest's business is on another map
 local cutCount = 0       -- rows that did not fit
 local sideNote = nil     -- "Upper" / "Lower": the side of the instance the dungeon rows are held to
+local match = nil        -- the battleground you are in (Battleground.lua), as of the last pass
+local comp = nil         -- the team lines' font strings: { hint, you, them, header = {}, mine = {}, theirs = {} }
+local compShown = false  -- the rows sit below the team lines (decided out of combat: the rows are protected)
+local sizeNote = nil     -- "10 v 9": you against them
 local decisions = {}     -- the last pass, quest by quest: here or not and why, what each objective names - for the report
 local cutKeys = {}       -- ... and the rows that did not fit
 local hiddenList = {} -- what a right-click hid, in the tracker's order: { key, names, title }
@@ -87,6 +107,14 @@ function Panel:SetHidden(key, hidden)
     if not ns.db then
         return
     end
+    -- a player of the other team: hidden for this match, by the battleground's own book
+    local player = type(key) == "string" and string.match(key, "^bg:(.+)$") or nil
+    if player and ns.Battleground then
+        ns.Battleground:SetHidden(player, hidden)
+        ns:Log("hide", { key = "bg", hidden = hidden and true or false })
+        Panel:Sync()
+        return
+    end
     ns.db.hidden = ns.db.hidden or {}
     ns.db.hidden[key] = hidden and true or nil
     ns:Log("hide", { key = key, hidden = hidden and true or false })
@@ -96,6 +124,9 @@ end
 function Panel:UnhideAll()
     if ns.db then
         ns.db.hidden = {}
+    end
+    if ns.Battleground then
+        ns.Battleground:UnhideAll()
     end
     ns:Log("hide", "all back")
     Panel:Sync()
@@ -166,7 +197,11 @@ end
 -- at your feet does not stand in the way of the next name on the list. (Bosses and rares do without
 -- the extra line - there are twenty of them in a big dungeon and the macro has a limit; a dead one is
 -- crossed off the moment it is seen and has no line at all from then on.)
-local LIVING_FIRST = { custom = true, mob = true, special = true }
+--
+-- In a battleground the other team's players are tried right after what you typed, in the panel's
+-- order - those who can heal first - and a dead one is let go of: the key lands on the first of them
+-- who is around and alive.
+local LIVING_FIRST = { custom = true, enemy = true, mob = true, special = true }
 
 function Panel.AnyMacroFor(list, markers)
     local lines = { "/cleartarget" }
@@ -179,7 +214,7 @@ function Panel.AnyMacroFor(list, markers)
         length = length + #line + 1
         return true
     end
-    for _, kind in ipairs({ "custom", "mob", "special", "boss", "rare", "giver", "flightmaster" }) do
+    for _, kind in ipairs({ "custom", "enemy", "mob", "special", "boss", "rare", "giver", "flightmaster" }) do
         for _, want in ipairs(list) do
             if want.kind == kind and not want.done then -- (a dead boss is not worth a line)
                 for _, name in ipairs(want.names) do
@@ -295,6 +330,24 @@ local function wanted(record)
         sideNote = dungeon.wingName
         dungeonTitle = dungeon.name .. ", " .. dungeon.wingName
     end
+    -- A battleground is about the match: the other team's players get the rows (those who can heal
+    -- first), and of the quests only the PvP ones keep theirs - what the client tags as PvP. A turn-in
+    -- for somebody in town, a kill quest from the zone outside: not in here. That goes for every
+    -- battleground, Alterac Valley too (which has no player rows). '/akt zone off' shows them all.
+    local enemyRows, enemyHidden
+    match = nil
+    local pvp = nil
+    if ns.Battleground then
+        enemyRows, match, enemyHidden = ns.Battleground:Rows()
+        pvp = ns.Battleground:Place()
+    end
+    if pvp and zoneOnly then
+        Panel.zoneNote = "in " .. tostring(pvp) .. ": PvP quests only"
+    end
+    for _, entry in ipairs(enemyHidden or {}) do
+        hiddenCount = hiddenCount + 1
+        hiddenList[hiddenCount] = { key = "bg:" .. entry.name, names = { entry.name }, title = match.name }
+    end
     -- what you typed in: on top, never cut, wherever you are
     for index, name in ipairs(Panel.Custom()) do
         add({ key = "custom:" .. name, kind = "custom", questID = 0, order = -2000 + index, index = 0,
@@ -321,6 +374,9 @@ local function wanted(record)
                 here, why = Quests:IsDungeonQuest(questID)
                 why = (here and "a dungeon quest: " or "not the dungeon's: ") .. tostring(why)
             end
+        elseif pvp then
+            here, why = Quests:IsPvPQuest(questID)
+            why = (here and "a PvP quest: " or "not a PvP quest: ") .. tostring(why)
         elseif questID == picked then
             here, why = true, "the quest you picked in the tracker"
         elseif hereSet == nil then
@@ -345,7 +401,7 @@ local function wanted(record)
                 decision.objectives[index] = nil
             end
         end
-        if not here then
+        if not here and not pvp then -- (in a battleground the note is the teams' sizes; '/akt zone' says what is left out)
             elsewhereCount = elsewhereCount + 1
         end
         if here then
@@ -428,6 +484,12 @@ local function wanted(record)
             progress = entry.done and "dead" or entry.label or entry.kind, done = entry.done,
             ownMarker = entry.marker, note = entry.note })
     end
+    -- the other team, in the battleground's order: on top, under what you typed
+    for index, entry in ipairs(enemyRows or {}) do
+        add({ key = "bg:" .. entry.name, kind = "enemy", questID = 0, order = -1000 + index, index = 0,
+            names = { entry.name }, title = match.name, class = entry.class, className = entry.className, healer = entry.healer,
+            progress = (entry.healer and CAN_HEAL_MARK or "") .. (entry.className or "") })
+    end
     -- flight master: if we know one for this map, add it at the end
     if ns:GetOption("flightmaster") and ns.db and ns.db.flightmasters then
         local mapID = type(C_Map) == "table" and type(C_Map.GetBestMapForUnit) == "function"
@@ -451,7 +513,8 @@ local function wanted(record)
         end
         return a.index < b.index
     end)
-    local cap = inside and MAX_ROWS_INSIDE or MAX_ROWS
+    local ranked = inside or match ~= nil -- the order is the rank: what does not fit is at the bottom
+    local cap = ranked and MAX_ROWS_INSIDE or MAX_ROWS
     if inside then
         -- The dungeon's own rows always fit, and so does what you typed: Blackrock Spire has sixteen bosses
         -- and eight rares, and a rare cut off until four bosses are dead is a rare missing. The quest rows
@@ -467,7 +530,7 @@ local function wanted(record)
     if #list > cap then
         cutCount = #list - cap
         -- (inside, the order is the rank: the dungeon first, and what does not fit is at the bottom)
-        local kept = inside and list or keepNearest(list, cap)
+        local kept = ranked and list or keepNearest(list, cap)
         if record then
             local staying = {}
             for position = 1, cap do
@@ -517,6 +580,11 @@ local function showTooltip(row)
         tooltip:AddLine(row.note or "a mob this dungeon turns on", 0.8, 0.8, 0.8)
     elseif row.kind == "custom" then
         tooltip:AddLine("typed in - right-click takes it off", 0.8, 0.8, 0.8)
+    elseif row.kind == "enemy" then
+        tooltip:AddLine((row.className or "the other team") .. (row.healer and " - a class that can heal" or ""), 0.8, 0.8, 0.8)
+        if row.healer then
+            tooltip:AddLine("(by class: the game keeps specs to itself during a match)", 0.6, 0.6, 0.6)
+        end
     end
     if row.guessed then
         tooltip:AddLine("a guess from the quest's wording - his own tooltip will tell", 0.8, 0.8, 0.8)
@@ -527,7 +595,11 @@ local function showTooltip(row)
     if row.stale then
         tooltip:AddLine("(changes after the fight)", 0.6, 0.6, 0.6)
     end
-    tooltip:AddLine("Right-click: hide.  Shift + right-click: " .. (row.deprio and "raise" or "lower") .. " its priority.", 0.6, 0.6, 0.6)
+    if row.kind == "enemy" then
+        tooltip:AddLine("Right-click: hide for this match.", 0.6, 0.6, 0.6)
+    else
+        tooltip:AddLine("Right-click: hide.  Shift + right-click: " .. (row.deprio and "raise" or "lower") .. " its priority.", 0.6, 0.6, 0.6)
+    end
     tooltip:Show()
 end
 
@@ -540,7 +612,9 @@ local function rightClick(row)
         Panel:RemoveCustom(row.names and row.names[1])
         return
     end
-    if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+    if row.kind == "enemy" then
+        Panel:SetHidden(row.key, true) -- (for this match; the battleground's order is not yours to change)
+    elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
         Panel:SetDeprio(row.key, not Panel.IsDeprio(row.key))
     else
         Panel:SetHidden(row.key, true)
@@ -550,14 +624,19 @@ end
 -- What a click did, for /akt diag: did the macro find one of the names, and did the marker land?
 -- (Runs after Blizzard's secure click handler; only reads.)
 local function afterClick(row)
+    -- (a player of this game has a surname, and UnitName gives it apart: "Dovitam", "Adimovitam" for the
+    -- row "Dovitam Adimovitam" - seen 2026-12-18, when every click that landed was logged as a miss)
     local target = ns.Readable(UnitName, "target")
     local targetName = target and target[1] or nil
+    local surname = target and target[2] or nil
+    local fullName = (type(targetName) == "string" and type(surname) == "string" and surname ~= "") and (targetName .. " " .. surname) or nil
     local found = false
     for _, name in ipairs(row.names or {}) do
-        if name == targetName then
+        if name == targetName or name == fullName then
             found = true
         end
     end
+    targetName = fullName or targetName
     local marker = "n/a"
     if type(GetRaidTargetIndex) == "function" then
         local ok, index = pcall(GetRaidTargetIndex, "target")
@@ -566,14 +645,22 @@ local function afterClick(row)
     ns:Log("click", { key = row.key, found = found, target = targetName or "<none or unreadable>", markerNow = marker, wanted = row.marker })
 end
 
-local function setIcon(row, kind, marker)
-    local iconKey = kind .. ":" .. tostring(marker)
+local function setIcon(row, kind, marker, class)
+    local iconKey = kind .. ":" .. tostring(marker) .. ":" .. tostring(class)
     if row.iconKey == iconKey then
         return
     end
     row.iconKey = iconKey
     local icon = row.icon
-    if kind == "flightmaster" then
+    icon:SetTexCoord(0, 1, 0, 1) -- (a row that showed a class icon keeps the sheet's corner otherwise)
+    local at = nil
+    if kind == "enemy" then
+        at = (type(CLASS_ICON_TCOORDS) == "table" and CLASS_ICON_TCOORDS[class]) or CLASS_ICON_AT[class]
+    end
+    if type(at) == "table" then
+        icon:SetTexture(CLASS_ICONS)
+        icon:SetTexCoord(at[1], at[2], at[3], at[4])
+    elseif kind == "flightmaster" then
         icon:SetTexture(FLIGHT_TEXTURE)
     elseif kind == "giver" then
         local atlas = type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(TURNIN_ATLAS)
@@ -593,6 +680,9 @@ local function updateTitle()
     end
     -- the title never changes; the counts sit in a small dim note beside it, which the title yields to
     local notes = {}
+    if sizeNote then
+        notes[#notes + 1] = sizeNote
+    end
     if sideNote then
         notes[#notes + 1] = sideNote
     end
@@ -717,6 +807,33 @@ local function build()
     title:SetWordWrap(false)
     title:SetText("Targets of interest")
     Panel.header = { title = title, note = note } -- (read by the tests)
+
+    -- The team lines of a battleground: made once, here, and from then on only their text and colour
+    -- change - which a fight allows. Empty text is how a line is not there.
+    local function line(font, x, y, width)
+        local text = panel:CreateFontString(nil, "OVERLAY", font)
+        text:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
+        if width then
+            text:SetWidth(width)
+            text:SetJustifyH("CENTER")
+        else
+            text:SetJustifyH("LEFT")
+        end
+        text:SetWordWrap(false)
+        text:SetText("")
+        return text
+    end
+    comp = { header = {}, mine = {}, theirs = {} }
+    comp.hint = line("GameFontDisableSmall", PAD + COMP_LABEL, -TITLE_H)
+    comp.you = line("GameFontNormalSmall", PAD, -(TITLE_H + COMP_LINE))
+    comp.them = line("GameFontNormalSmall", PAD, -(TITLE_H + 2 * COMP_LINE))
+    for column = 1, COMP_COLUMNS do
+        local x = PAD + COMP_LABEL + (column - 1) * COMP_COLUMN
+        comp.header[column] = line("GameFontHighlightSmall", x, -TITLE_H, COMP_COLUMN)
+        comp.mine[column] = line("GameFontHighlightSmall", x, -(TITLE_H + COMP_LINE), COMP_COLUMN)
+        comp.theirs[column] = line("GameFontHighlightSmall", x, -(TITLE_H + 2 * COMP_LINE), COMP_COLUMN)
+    end
+    Panel.comp = comp -- (read by the tests)
     -- a right-click on the panel (not on a row) brings every hidden row back
     panel:SetScript("OnMouseUp", function(_, mouseButton)
         if mouseButton == "RightButton" then
@@ -829,6 +946,16 @@ local function dress(row, want)
     row.questTitle, row.names, row.deprio, row.done = want.title, want.names, want.deprio, want.done or nil
     row.guessed = want.guessed or nil
     row.note = want.note or nil
+    row.className, row.healer = want.className, want.healer or nil
+    -- a player's name in the colour of the class; everybody else's in the row's own white
+    if row.class ~= want.class then
+        row.class = want.class
+        if want.class and ns.Battleground then
+            row.name:SetTextColor(ns.Battleground.ClassColor(want.class))
+        else
+            row.name:SetTextColor(1, 1, 1)
+        end
+    end
     row.name:SetText(want.names[1] or "")
     row.progress:SetText(want.progress or "")
     if row.strike then
@@ -839,6 +966,46 @@ local function dress(row, want)
         else
             row.strike:Hide()
         end
+    end
+end
+
+-- The team lines: `teams` from Battleground:Composition(), or nil for none. Text and colour only - this
+-- runs in a fight too. Each class either side has is a column; a side without that class shows a dim dash.
+local function showTeams(teams)
+    if not comp then
+        return
+    end
+    local function count(cell, side, class, r, g, b)
+        local number = side.count[class] or 0
+        if number > 0 then
+            cell:SetTextColor(r, g, b)
+            cell:SetText(tostring(number))
+        else
+            cell:SetTextColor(0.45, 0.45, 0.45)
+            cell:SetText("-")
+        end
+    end
+    local columns = teams and teams.columns or {}
+    for index = 1, COMP_COLUMNS do
+        local column = columns[index]
+        if column then
+            local r, g, b = ns.Battleground.ClassColor(column.class)
+            comp.header[index]:SetTextColor(r, g, b)
+            comp.header[index]:SetText(column.short)
+            count(comp.mine[index], teams.mine, column.class, r, g, b)
+            count(comp.theirs[index], teams.theirs, column.class, r, g, b)
+        else
+            comp.header[index]:SetText("")
+            comp.mine[index]:SetText("")
+            comp.theirs[index]:SetText("")
+        end
+    end
+    comp.you:SetText(teams and "You" or "")
+    comp.them:SetText(teams and "Them" or "")
+    comp.hint:SetText(teams and teams.note or "")
+    sizeNote = nil
+    if teams and #columns > 0 then
+        sizeNote = (teams.mine.total > 0 and teams.mine.total or "?") .. " v " .. (teams.theirs.total > 0 and teams.theirs.total or "?")
     end
 end
 
@@ -901,6 +1068,11 @@ local function fullSync()
             end
         end
     end
+    -- in a battleground the team lines sit between the title and the rows
+    local teams = match and ns.Battleground:Composition() or nil
+    compShown = teams ~= nil
+    showTeams(teams)
+    local top = TITLE_H + (compShown and COMP_H or 0)
     local work = Panel.work
     for slot, want in ipairs(list) do
         local row = byKey[want.key]
@@ -916,13 +1088,13 @@ local function fullSync()
             row:SetAttribute("macrotext", macro)
             row.macro = macro
         end
-        setIcon(row, want.kind, marker)
+        setIcon(row, want.kind, marker, want.class)
         row.kind, row.marker, row.stale = want.kind, marker, nil
         dress(row, want)
-        if row.slot ~= slot then
+        if row.slot ~= slot or row.top ~= top then
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -(TITLE_H + (slot - 1) * ROW))
-            row.slot = slot
+            row:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -(top + (slot - 1) * ROW))
+            row.slot, row.top = slot, top
             work.placed = work.placed + 1
         end
         local alpha = want.done and DIM or 1
@@ -953,11 +1125,11 @@ local function fullSync()
     if typeIn and typeIn:IsShown() ~= typing then
         typeIn:SetShown(typing)
     end
-    local height = TITLE_H + #list * ROW + PAD + (typing and EDIT_H or 0)
+    local height = top + #list * ROW + PAD + (typing and EDIT_H or 0)
     if panel:GetHeight() ~= height then
         panel:SetHeight(height)
     end
-    local show = #list > 0 or typing
+    local show = #list > 0 or typing or compShown
     if panel:IsShown() ~= show then
         panel:SetShown(show)
     end
@@ -982,10 +1154,14 @@ local function combatPass()
             row.stale = (Panel.MacroFor(want.names, row.marker, want.kind) ~= row.macro) or nil
             row:SetAlpha(want.done and DIM or 1)
         else
-            row.progress:SetText(Panel.IsHidden(key) and "hidden" or "done")
+            row.progress:SetText((row.kind == "enemy" and "gone") or (Panel.IsHidden(key) and "hidden") or "done")
             row.stale = true
             row:SetAlpha(DIM)
         end
+    end
+    -- the team lines follow in a fight (text only) - where the rows already sit below them
+    if compShown and match then
+        showTeams(ns.Battleground:Composition())
     end
     updateTitle()
 end
@@ -1104,6 +1280,7 @@ function Panel:Describe()
             stale = row.stale or false,
             deprio = row.deprio or false,
             done = row.done or false,
+            class = row.class,
             text = row.name:GetText(),
             progress = row.progress:GetText(),
         }
@@ -1125,6 +1302,7 @@ function Panel:Describe()
         hidden = hiddenCount,
         elsewhere = elsewhereCount,
         side = sideNote,
+        teams = { shown = compShown, sizes = sizeNote or false }, -- a battleground's team lines
         typed = Panel.Custom(),
         typeIn = ns:GetOption("typein") ~= false,
         -- the last full pass, taken while the world was there: why each tracked quest has its rows or none
